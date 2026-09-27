@@ -3,9 +3,8 @@ import 'package:da1/src/config/theme/typography.dart';
 import 'package:da1/src/core/bloc/auth/auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_signin_button/button_list.dart';
-import 'package:flutter_signin_button/button_view.dart';
 import 'package:go_router/go_router.dart';
+import 'package:sign_in_button/sign_in_button.dart';
 
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
@@ -260,7 +259,7 @@ class SignUpScreenState extends State<SignUpScreen> {
                           const SizedBox(height: 20),
 
                           SignInButton(
-                            Buttons.Google,
+                            Buttons.google,
                             text: "Continue with Google",
                             onPressed: () {
                               // TODO: Add Google Sign Up logic

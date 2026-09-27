@@ -14,6 +14,7 @@ import 'package:da1/src/features/user/home/presentation/widgets/diet_type_bottom
 import 'package:da1/src/features/user/home/domain/diet_type.dart';
 import 'package:da1/src/features/user/home/presentation/exercise/challenges_screen.dart';
 import 'package:da1/src/features/user/home/presentation/fitness_recommendations_screen.dart';
+import 'package:da1/src/features/user/home/presentation/widgets/health_alert_card.dart';
 import 'package:da1/src/features/user/notifications/data/notification_repository.dart';
 import 'package:da1/src/features/user/profile/data/fitness_profile_repository.dart';
 import 'package:flutter/material.dart';
@@ -790,6 +791,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   _buildActivityDiaryCard(),
                   const SizedBox(height: 30),
                   _buildWorkoutSection(context),
+                  const SizedBox(height: 24),
+                  HealthAlertCard(selectedDate: selectedDate),
                 ],
               ),
             ),

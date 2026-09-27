@@ -3,8 +3,8 @@ import 'package:da1/src/config/theme/typography.dart';
 import 'package:da1/src/core/bloc/auth/auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_signin_button/flutter_signin_button.dart';
 import 'package:go_router/go_router.dart';
+import 'package:sign_in_button/sign_in_button.dart';
 
 class LoginScreen extends StatefulWidget {
   final Map<String, dynamic>? extraData;
@@ -345,7 +345,7 @@ class LoginScreenState extends State<LoginScreen> {
 
   Widget _buildGoogleSignInButton() {
     return SignInButton(
-      Buttons.Google,
+      Buttons.google,
       text: "Sign in with Google",
       onPressed: () {
         context.read<AuthBloc>().add(GoogleSignInRequested());

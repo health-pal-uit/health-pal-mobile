@@ -38,6 +38,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
   bool _isCameraOff = false;
   bool _isConnecting = true;
   bool _isRemoteCameraOn = true;
+  DateTime? _callStartTime;
 
   @override
   void initState() {
@@ -55,7 +56,11 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
     };
 
     _signaling.onRemoteStream = (stream) {
-      if (mounted) setState(() {});
+      if (mounted) {
+        setState(() {
+          _callStartTime ??= DateTime.now();
+        });
+      }
     };
 
     _signaling.onPeerDisconnected = () {
@@ -106,7 +111,10 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
 
   void _endCall() async {
     _signaling.endCall();
-    final int durationMinutes = 45;
+    final int durationMinutes =
+        _callStartTime != null
+            ? DateTime.now().difference(_callStartTime!).inMinutes.clamp(1, 999)
+            : 1;
     final int tokenPerMin = 6;
     final int totalTokens = durationMinutes * tokenPerMin;
 
