@@ -1,5 +1,6 @@
 import 'package:da1/src/core/errors/failure.dart';
 import 'package:da1/src/features/user/home/data/datasources/meal_remote_data_source.dart';
+import 'package:da1/src/features/user/home/data/models/food_recognition_result.dart';
 import 'package:dartz/dartz.dart';
 
 abstract class MealRepository {
@@ -22,7 +23,9 @@ abstract class MealRepository {
     String? imagePath,
   );
   Future<Either<Failure, void>> deleteContributedMeal(String contributionId);
-  Future<Either<Failure, List<String>>> analyzeMealImage(String imagePath);
+  Future<Either<Failure, FoodRecognitionResult>> analyzeMealImage(
+    String imagePath,
+  );
 }
 
 class MealRepositoryImpl implements MealRepository {
@@ -162,12 +165,12 @@ class MealRepositoryImpl implements MealRepository {
   }
 
   @override
-  Future<Either<Failure, List<String>>> analyzeMealImage(
+  Future<Either<Failure, FoodRecognitionResult>> analyzeMealImage(
     String imagePath,
   ) async {
     try {
-      final foods = await remoteDataSource.analyzeMealImage(imagePath);
-      return Right(foods);
+      final result = await remoteDataSource.analyzeMealImage(imagePath);
+      return Right(result);
     } catch (e) {
       return Left(ServerFailure(e.toString()));
     }

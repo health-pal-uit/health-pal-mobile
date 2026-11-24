@@ -1,22 +1,23 @@
+import 'dart:io';
 import 'package:da1/src/config/theme/app_colors.dart';
 import 'package:da1/src/config/theme/typography.dart';
 import 'package:da1/src/features/user/home/data/meal_repository.dart';
+import 'package:da1/src/features/user/home/data/models/food_recognition_result.dart';
 import 'package:da1/src/features/user/home/presentation/diet/meal_detail_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'dart:io';
 
 class MealAnalysisResultsScreen extends StatefulWidget {
-  final List<String> detectedFoods;
+  final FoodRecognitionResult recognitionResult;
   final File? imageFile;
   final String? selectedDate;
   final String? mealType;
 
   const MealAnalysisResultsScreen({
     super.key,
-    required this.detectedFoods,
+    required this.recognitionResult,
     this.imageFile,
     this.selectedDate,
     this.mealType,
@@ -29,277 +30,229 @@ class MealAnalysisResultsScreen extends StatefulWidget {
 
 class _MealAnalysisResultsScreenState extends State<MealAnalysisResultsScreen> {
   late String _selectedMealType;
-  String? _selectedFood;
-  final Map<String, List<Map<String, dynamic>>> _searchResultsCache = {};
-  final Map<String, bool> _loadingStates = {};
-  final Map<String, String?> _errorMessages = {};
+  final TextEditingController _searchController = TextEditingController();
+
+  List _results = [];
+  bool _isLoading = false;
+  String? _errorText;
+  String? _lastQuery;
+
+  static const Map<String, String> _labelMap = {
+    'banh_mi': 'bánh mì',
+    'banh_xeo': 'bánh xèo',
+    'banh_trang_tron': 'bánh tráng trộn',
+    'bun_bo_hue': 'bún bò huế',
+    'hu_tieu': 'hủ tiếu',
+    'pho': 'phở',
+    'com_tam': 'cơm tấm',
+    'com_ga': 'cơm gà',
+    'goi_cuon': 'gỏi cuốn',
+    'bun_cha': 'bún chả',
+  };
 
   @override
   void initState() {
     super.initState();
     _selectedMealType = widget.mealType ?? 'Breakfast';
 
-    // Set first food as selected by default
-    if (widget.detectedFoods.isNotEmpty) {
-      _selectedFood = widget.detectedFoods.first;
-      _searchFood(_selectedFood!);
+    final sug = widget.recognitionResult.suggestion;
+    if (widget.recognitionResult.status == 'accepted' &&
+        sug != null &&
+        sug.label.trim().isNotEmpty) {
+      final query = _mapLabel(sug.label);
+      _searchController.text = query;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchByName(query);
+      });
     }
   }
 
-  Future<void> _searchFood(String foodName) async {
-    if (_searchResultsCache.containsKey(foodName)) {
-      return; // Already searched
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  String _mapLabel(String raw) {
+    final key = raw.trim().toLowerCase();
+    return _labelMap[key] ?? key.replaceAll('_', ' ');
+  }
+
+  String _reasonText(String? reason) {
+    switch (reason) {
+      case 'accepted':
+        return 'Suggestion passed policy checks. Confirm or edit below before saving.';
+      case 'below_threshold':
+        return 'Confidence below policy threshold. Retry or search manually.';
+      case 'outside_catalogue':
+        return 'Detected item is outside the supported catalogue. Search manually.';
+      case 'no_candidate':
+        return 'No detection reached the minimum floor. Retry or search manually.';
+      case 'no_bright_candidate':
+        return 'Brightness check found no matching candidate. Retry or search manually.';
+      case 'view_label_disagreement':
+        return 'Label changed under brightness check. Retry or search manually.';
+      case 'view_box_disagreement':
+        return 'Box overlap was too low under brightness check. Retry or search manually.';
+      default:
+        return reason != null && reason.isNotEmpty
+            ? 'Status reason: $reason'
+            : 'Please retry or search for your food manually.';
+    }
+  }
+
+  Future<void> _searchByName(String rawQuery) async {
+    final displayQuery = rawQuery.trim();
+    final query = _normalizeSearchQuery(displayQuery);
+    if (query.isEmpty) {
+      setState(() {
+        _errorText = 'Please enter a food or ingredient name.';
+      });
+      return;
     }
 
     setState(() {
-      _loadingStates[foodName] = true;
-      _errorMessages[foodName] = null;
+      _lastQuery = displayQuery;
+      _isLoading = true;
+      _errorText = null;
+      _results = [];
     });
 
-    final mealRepository = context.read<MealRepository>();
-
     try {
-      // Search both meals and ingredients
-      final mealsResult = await mealRepository.searchMeals(foodName);
-      final ingredientsResult = await mealRepository.searchIngredients(
-        foodName,
-      );
+      final repo = context.read<MealRepository>();
+      final mealsRes = await repo.searchMeals(query);
+      final ingRes = await repo.searchIngredients(query);
 
-      final List<Map<String, dynamic>> combinedResults = [];
+      final combined = [];
 
-      mealsResult.fold((failure) {}, (meals) {
-        for (final meal in meals) {
-          final mealMap = meal as Map<String, dynamic>;
-          mealMap['_isMeal'] = true;
-          combinedResults.add(mealMap);
+      mealsRes.fold((_) {}, (list) {
+        for (final item in list) {
+          if (item is Map<String, dynamic>) {
+            combined.add({...item, '_isMeal': true});
+          }
         }
       });
 
-      ingredientsResult.fold((failure) {}, (ingredients) {
-        for (final ing in ingredients) {
-          final ingMap = ing as Map<String, dynamic>;
-          ingMap['_isMeal'] = false;
-          combinedResults.add(ingMap);
+      ingRes.fold((_) {}, (list) {
+        for (final item in list) {
+          if (item is Map<String, dynamic>) {
+            combined.add({...item, '_isMeal': false});
+          }
         }
       });
 
-      if (mounted) {
-        setState(() {
-          _searchResultsCache[foodName] = combinedResults;
-          _loadingStates[foodName] = false;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _results = combined;
+        _isLoading = false;
+      });
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _loadingStates[foodName] = false;
-          _errorMessages[foodName] = e.toString();
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _errorText = e.toString();
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final res = widget.recognitionResult;
+    final sug = res.suggestion;
+    final hasAcceptedSuggestion = res.status == 'accepted' && sug != null;
+
     return Scaffold(
       backgroundColor: Colors.grey[200],
       appBar: AppBar(
         backgroundColor: Colors.grey[200],
         centerTitle: true,
-        title: DropdownButton<String>(
-          value: _selectedMealType,
-          items:
-              <String>[
-                'Breakfast',
-                'Lunch',
-                'Dinner',
-                'Snack',
-              ].map<DropdownMenuItem<String>>((String value) {
-                return DropdownMenuItem<String>(
-                  value: value,
-                  child: Text(value),
-                );
-              }).toList(),
-          onChanged: (String? newValue) {
-            if (newValue != null) {
-              setState(() {
-                _selectedMealType = newValue;
-              });
-            }
-          },
-          style: AppTypography.headline,
-        ),
         leading: IconButton(
           icon: const Icon(LucideIcons.chevronLeft, color: Colors.black),
           onPressed: () => context.pop(),
         ),
+        title: DropdownButton<String>(
+          value: _selectedMealType,
+          items:
+              const ['Breakfast', 'Lunch', 'Dinner', 'Snack']
+                  .map(
+                    (v) => DropdownMenuItem<String>(value: v, child: Text(v)),
+                  )
+                  .toList(),
+          onChanged: (val) {
+            if (val != null) setState(() => _selectedMealType = val);
+          },
+          style: AppTypography.headline,
+        ),
       ),
       body: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24.0),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Image preview
-            if (widget.imageFile != null)
-              Container(
-                height: 180,
-                width: double.infinity,
-                margin: const EdgeInsets.only(top: 8, bottom: 16),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  image: DecorationImage(
-                    image: FileImage(widget.imageFile!),
-                    fit: BoxFit.cover,
-                  ),
+            if (widget.imageFile != null) ...[
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.file(
+                  widget.imageFile!,
+                  height: 130,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
                 ),
               ),
-
-            // Detected foods dropdown (if multiple foods detected)
-            if (widget.detectedFoods.length > 1)
-              Container(
-                margin: const EdgeInsets.only(top: 8, bottom: 16),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.grey[300]!),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: _selectedFood,
-                    isExpanded: true,
-                    icon: const Icon(LucideIcons.chevronDown),
-                    items:
-                        widget.detectedFoods.map((String foodName) {
-                          return DropdownMenuItem<String>(
-                            value: foodName,
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  LucideIcons.utensils,
-                                  size: 18,
-                                  color: AppColors.primary,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    foodName,
-                                    style: AppTypography.headline.copyWith(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }).toList(),
-                    onChanged: (String? newValue) {
-                      if (newValue != null && newValue != _selectedFood) {
-                        setState(() {
-                          _selectedFood = newValue;
-                        });
-                        _searchFood(newValue);
-                      }
-                    },
-                  ),
-                ),
-              )
-            else if (widget.detectedFoods.length == 1)
-              Container(
-                margin: const EdgeInsets.only(top: 8, bottom: 16),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      LucideIcons.circleCheck,
-                      color: AppColors.primary,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Detected: ${widget.detectedFoods.first}',
-                        style: AppTypography.headline.copyWith(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textPrimary,
-                        ),
+            ],
+            const SizedBox(height: 10),
+            _buildBanner(hasAcceptedSuggestion, res.status, sug),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _searchController,
+                    textInputAction: TextInputAction.search,
+                    onSubmitted: _searchByName,
+                    decoration: InputDecoration(
+                      hintText: 'Search meal or ingredient...',
+                      filled: true,
+                      fillColor: Colors.white,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
                       ),
-                    ),
-                  ],
-                ),
-              ),
-
-            // Info banner
-            Container(
-              padding: const EdgeInsets.all(12),
-              margin: const EdgeInsets.only(bottom: 16),
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    LucideIcons.info,
-                    color: AppColors.primary,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Tap any food to add it to your diary',
-                      style: AppTypography.body.copyWith(
-                        fontSize: 13,
-                        color: AppColors.textPrimary,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: Colors.grey[300]!),
                       ),
                     ),
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  onPressed: () => _searchByName(_searchController.text),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: const Icon(LucideIcons.search, size: 18),
+                ),
+              ],
             ),
-
-            // Results list
+            const SizedBox(height: 10),
             Expanded(
               child: Container(
+                width: double.infinity,
                 decoration: const BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
                 ),
-                child:
-                    _selectedFood == null
-                        ? Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                LucideIcons.packageX,
-                                size: 64,
-                                color: Colors.grey[400],
-                              ),
-                              const SizedBox(height: 16),
-                              Text(
-                                'No food detected',
-                                style: AppTypography.headline.copyWith(
-                                  fontSize: 16,
-                                  color: AppColors.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                        : ListView(
-                          padding: const EdgeInsets.only(top: 16),
-                          children: [_buildFoodSection(_selectedFood!)],
-                        ),
+                child: _buildListBody(),
               ),
             ),
           ],
@@ -308,213 +261,271 @@ class _MealAnalysisResultsScreenState extends State<MealAnalysisResultsScreen> {
     );
   }
 
-  Widget _buildFoodSection(String foodName) {
-    final isLoading = _loadingStates[foodName] ?? false;
-    final errorMessage = _errorMessages[foodName];
-    final results = _searchResultsCache[foodName] ?? [];
+  Widget _buildBanner(bool accepted, String status, FoodDetectionItem? sug) {
+    final reason = _reasonText(widget.recognitionResult.reason);
+    final rawReason = widget.recognitionResult.reason;
 
-    // Separate meals and ingredients
-    final meals = results.where((item) => item['_isMeal'] == true).toList();
-    final ingredients =
-        results.where((item) => item['_isMeal'] == false).toList();
+    Color bgColor;
+    Color accentColor;
+    IconData icon;
+    String statusTitle;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Section header
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  foodName,
-                  style: AppTypography.headline.copyWith(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-              if (isLoading)
-                const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: AppColors.primary,
-                  ),
-                ),
-            ],
-          ),
-        ),
+    if (accepted && sug != null) {
+      bgColor = AppColors.primary.withValues(alpha: 0.12);
+      accentColor = AppColors.primary;
+      icon = LucideIcons.circleCheck;
+      final conf =
+          sug.confidence != null
+              ? ' (${(sug.confidence! * 100).toStringAsFixed(1)}%)'
+              : '';
+      statusTitle = 'Suggested: ${sug.label}$conf';
+    } else if (status == 'no_detection') {
+      bgColor = Colors.red.withValues(alpha: 0.12);
+      accentColor = Colors.red;
+      icon = LucideIcons.searchX;
+      statusTitle = 'No food detected';
+    } else {
+      bgColor = Colors.amber.withValues(alpha: 0.2);
+      accentColor = Colors.orange;
+      icon = LucideIcons.circleAlert;
+      statusTitle = 'Uncertain recognition';
+    }
 
-        if (errorMessage != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Text(
-              'Error: $errorMessage',
-              style: AppTypography.body.copyWith(
-                color: Colors.red,
-                fontSize: 12,
-              ),
-            ),
-          )
-        else if (!isLoading && results.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Text(
-              'No results found',
-              style: AppTypography.body.copyWith(
-                color: AppColors.textSecondary,
-                fontSize: 12,
-              ),
-            ),
-          )
-        else ...[
-          // Meals section
-          if (meals.isNotEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Text(
-                'Meals',
-                style: AppTypography.headline.copyWith(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.primary,
-                ),
-              ),
-            ),
-            ...meals.map((item) => _buildFoodItem(item)),
-          ],
-
-          // Ingredients section
-          if (ingredients.isNotEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Text(
-                'Ingredients',
-                style: AppTypography.headline.copyWith(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.green,
-                ),
-              ),
-            ),
-            ...ingredients.map((item) => _buildFoodItem(item)),
-          ],
-        ],
-
-        const Divider(height: 24, thickness: 1),
-      ],
-    );
-  }
-
-  Widget _buildFoodItem(Map<String, dynamic> item) {
-    final name = item['name'] as String? ?? 'Unknown';
-    final kcalPer100g = item['kcal_per_100gr'] ?? 0;
-    final imageUrl = item['image_url'] as String?;
-    final isMeal = item['_isMeal'] as bool? ?? true;
-
-    return ListTile(
-      leading:
-          imageUrl != null && imageUrl.isNotEmpty
-              ? ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.network(
-                  imageUrl,
-                  width: 56,
-                  height: 56,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) {
-                    return Container(
-                      width: 56,
-                      height: 56,
-                      decoration: BoxDecoration(
-                        color: Colors.grey[300],
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(
-                        isMeal ? Icons.restaurant : LucideIcons.apple,
-                        color: Colors.grey[600],
-                        size: 28,
-                      ),
-                    );
-                  },
-                ),
-              )
-              : Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: Colors.grey[300],
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  isMeal ? Icons.restaurant : LucideIcons.apple,
-                  color: Colors.grey[600],
-                  size: 28,
-                ),
-              ),
-      title: Text(name, style: AppTypography.headline.copyWith(fontSize: 14)),
-      subtitle: Column(
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: accentColor.withValues(alpha: 0.35)),
+      ),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Text(
-                '${kcalPer100g.round()} cals per 100g',
-                style: AppTypography.body.copyWith(
-                  fontSize: 12,
-                  color: AppColors.textSecondary,
+              Icon(icon, color: accentColor, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  statusTitle,
+                  style: AppTypography.headline.copyWith(fontSize: 14),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  status,
+                  style: AppTypography.body.copyWith(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: accentColor,
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color:
-                  isMeal
-                      ? AppColors.primary.withValues(alpha: 0.1)
-                      : Colors.green.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              isMeal ? 'Meal' : 'Ingredient',
-              style: TextStyle(
-                color: isMeal ? AppColors.primary : Colors.green,
-                fontSize: 10,
+          if (rawReason != null && rawReason.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Reason: $rawReason',
+              style: AppTypography.body.copyWith(
+                fontSize: 11,
                 fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
               ),
             ),
+          ],
+          const SizedBox(height: 4),
+          Text(
+            reason,
+            style: AppTypography.body.copyWith(
+              fontSize: 12,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              if (accepted && sug != null) ...[
+                TextButton.icon(
+                  onPressed: () {
+                    final mapped = _mapLabel(sug.label);
+                    _searchController.text = mapped;
+                    _searchByName(mapped);
+                  },
+                  icon: const Icon(LucideIcons.check, size: 16),
+                  label: const Text('Confirm & Search'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.primary,
+                    padding: EdgeInsets.zero,
+                  ),
+                ),
+                const SizedBox(width: 12),
+              ],
+              TextButton.icon(
+                onPressed: () => context.pop(),
+                icon: const Icon(LucideIcons.rotateCcw, size: 15),
+                label: const Text('Retry'),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.textPrimary,
+                  padding: EdgeInsets.zero,
+                ),
+              ),
+            ],
           ),
         ],
       ),
-      trailing: const Icon(
-        Icons.add_circle,
-        color: AppColors.primary,
-        size: 28,
-      ),
-      onTap: () async {
-        final navigator = Navigator.of(context);
+    );
+  }
 
-        final result = await navigator.push(
-          MaterialPageRoute(
-            builder:
-                (context) => MealDetailScreen(
-                  meal: item,
-                  mealType: _selectedMealType,
-                  selectedDate: widget.selectedDate,
-                ),
+  Widget _buildListBody() {
+    if (_isLoading) {
+      return const Center(
+        child: CircularProgressIndicator(color: AppColors.primary),
+      );
+    }
+    if (_errorText != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            _errorText!,
+            textAlign: TextAlign.center,
+            style: AppTypography.body.copyWith(color: Colors.red, fontSize: 13),
           ),
-        );
+        ),
+      );
+    }
+    if (_lastQuery == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            'No automatic suggestion. Type a food name above to search manually.',
+            textAlign: TextAlign.center,
+            style: AppTypography.body.copyWith(
+              color: AppColors.textSecondary,
+              fontSize: 13,
+            ),
+          ),
+        ),
+      );
+    }
+    if (_results.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            'No results for "$_lastQuery". Try another keyword.',
+            textAlign: TextAlign.center,
+            style: AppTypography.body.copyWith(
+              color: AppColors.textSecondary,
+              fontSize: 13,
+            ),
+          ),
+        ),
+      );
+    }
 
-        if (result == true && mounted) {
-          navigator.pop(true);
-        }
+    return ListView.separated(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      itemCount: _results.length,
+      separatorBuilder: (_, _) => const Divider(height: 1),
+      itemBuilder: (context, index) {
+        final item = _results[index];
+        final name = item['name']?.toString() ?? 'Unknown';
+        final kcalRaw = item['kcal_per_100gr'];
+        final kcal = kcalRaw is num ? kcalRaw.round() : 0;
+        final isMeal = item['_isMeal'] == true;
+        final imageUrl = item['image_url']?.toString();
+
+        return ListTile(
+          leading:
+              (imageUrl != null && imageUrl.isNotEmpty)
+                  ? ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.network(
+                      imageUrl,
+                      width: 48,
+                      height: 48,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => _iconBox(isMeal),
+                    ),
+                  )
+                  : _iconBox(isMeal),
+          title: Text(
+            name,
+            style: AppTypography.headline.copyWith(fontSize: 14),
+          ),
+          subtitle: Text(
+            '$kcal cals per 100g · ${isMeal ? 'Meal' : 'Ingredient'}',
+            style: AppTypography.body.copyWith(
+              fontSize: 12,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          trailing: const Icon(Icons.add_circle, color: AppColors.primary),
+          onTap: () async {
+            final navigator = Navigator.of(context);
+            final saved = await navigator.push(
+              MaterialPageRoute(
+                builder:
+                    (_) => MealDetailScreen(
+                      meal: item,
+                      mealType: _selectedMealType,
+                      selectedDate: widget.selectedDate,
+                    ),
+              ),
+            );
+            if (saved == true && mounted) {
+              navigator.pop(true);
+            }
+          },
+        );
       },
     );
   }
+
+  Widget _iconBox(bool isMeal) {
+    return Container(
+      width: 48,
+      height: 48,
+      decoration: BoxDecoration(
+        color: Colors.grey[300],
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Icon(
+        isMeal ? Icons.restaurant : LucideIcons.apple,
+        color: Colors.grey[600],
+        size: 24,
+      ),
+    );
+  }
+}
+
+String _normalizeSearchQuery(String input) {
+  const vietnameseMap = {
+    'àáạảãâầấậẩẫăằắặẳẵ': 'a',
+    'èéẹẻẽêềếệểễ': 'e',
+    'ìíịỉĩ': 'i',
+    'òóọỏõôồốộổỗơờớợởỡ': 'o',
+    'ùúụủũưừứựửữ': 'u',
+    'ỳýỵỷỹ': 'y',
+    'đ': 'd',
+  };
+
+  var result = input.toLowerCase().trim();
+
+  vietnameseMap.forEach((chars, replacement) {
+    for (final char in chars.characters) {
+      result = result.replaceAll(char, replacement);
+    }
+  });
+
+  return result;
 }

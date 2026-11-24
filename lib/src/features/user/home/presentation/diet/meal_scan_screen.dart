@@ -136,14 +136,13 @@ class _MealScanScreenState extends State<MealScanScreen> {
               ),
             );
           },
-          (detectedFoods) {
-            // Navigate to results screen
+          (recognitionResult) {
             Navigator.push(
               context,
               MaterialPageRoute(
                 builder:
                     (context) => MealAnalysisResultsScreen(
-                      detectedFoods: detectedFoods,
+                      recognitionResult: recognitionResult,
                       imageFile: _capturedImage,
                     ),
               ),

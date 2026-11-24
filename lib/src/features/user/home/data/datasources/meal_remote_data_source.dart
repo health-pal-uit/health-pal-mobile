@@ -1,3 +1,4 @@
+import 'package:da1/src/features/user/home/data/models/food_recognition_result.dart';
 import 'package:dio/dio.dart';
 
 abstract class MealRemoteDataSource {
@@ -15,7 +16,7 @@ abstract class MealRemoteDataSource {
     String? imagePath,
   );
   Future<void> deleteContributedMeal(String contributionId);
-  Future<List<String>> analyzeMealImage(String imagePath);
+  Future<FoodRecognitionResult> analyzeMealImage(String imagePath);
 }
 
 class MealRemoteDataSourceImpl implements MealRemoteDataSource {
@@ -310,26 +311,37 @@ class MealRemoteDataSourceImpl implements MealRemoteDataSource {
   }
 
   @override
-  Future<List<String>> analyzeMealImage(String imagePath) async {
+  Future<FoodRecognitionResult> analyzeMealImage(String imagePath) async {
     try {
       final formData = FormData.fromMap({
         'file': await MultipartFile.fromFile(imagePath),
+        'policy': 'P1',
       });
 
-      final response = await dio.post('/food-vision/analyze', data: formData);
+      final response = await dio.post('/food-vision/recognize', data: formData);
 
       if (response.statusCode == 200 || response.statusCode == 201) {
-        final data = response.data['data'] as List<dynamic>;
-        // Remove duplicates and convert to List<String>
-        final uniqueFoods = data.map((e) => e.toString()).toSet().toList();
-        return uniqueFoods;
+        final rawData = response.data['data'];
+        if (rawData is Map<String, dynamic>) {
+          return FoodRecognitionResult.fromJson(rawData);
+        }
+        throw Exception('Invalid recognition response format');
       }
       throw Exception(
-        'Failed to analyze meal image - Status: ${response.statusCode}',
+        'Failed to recognize meal image - Status: ${response.statusCode}',
       );
     } catch (e) {
       if (e is DioException) {
-        throw Exception('Network error: ${e.message}');
+        final statusCode = e.response?.statusCode;
+        final serverMessage =
+            e.response?.data is Map<String, dynamic>
+                ? (e.response?.data['message']?.toString() ?? e.message)
+                : e.message;
+        throw Exception(
+          statusCode != null
+              ? 'Recognition failed ($statusCode): $serverMessage'
+              : 'Network error: $serverMessage',
+        );
       }
       rethrow;
     }
