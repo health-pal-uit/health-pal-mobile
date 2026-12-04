@@ -20,6 +20,7 @@ class LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _isPasswordObscured = true;
+  String? _authErrorMessage;
 
   final FocusNode _emailFocusNode = FocusNode();
   final FocusNode _passwordFocusNode = FocusNode();
@@ -33,10 +34,40 @@ class LoginScreenState extends State<LoginScreen> {
     _passwordFocusNode.addListener(() {
       setState(() {});
     });
+    _emailController.addListener(_clearAuthError);
+    _passwordController.addListener(_clearAuthError);
+  }
+
+  void _clearAuthError() {
+    if (_authErrorMessage != null) {
+      setState(() {
+        _authErrorMessage = null;
+      });
+    }
+  }
+
+  String _formatFriendlyAuthError(String rawMessage) {
+    final lower = rawMessage.toLowerCase();
+    if (lower.contains('401') ||
+        lower.contains('invalid login credentials') ||
+        lower.contains('invalid email or password') ||
+        lower.contains('unauthorized') ||
+        lower.contains('validatestatus')) {
+      return 'Incorrect email or password. Please try again.';
+    }
+    if (lower.contains('network') ||
+        lower.contains('connection') ||
+        lower.contains('socket') ||
+        lower.contains('timeout')) {
+      return 'Unable to connect to the server. Please check your connection and try again.';
+    }
+    return 'Sign in failed. Please check your credentials and try again.';
   }
 
   @override
   void dispose() {
+    _emailController.removeListener(_clearAuthError);
+    _passwordController.removeListener(_clearAuthError);
     _emailController.dispose();
     _passwordController.dispose();
     _emailFocusNode.dispose();
@@ -46,6 +77,9 @@ class LoginScreenState extends State<LoginScreen> {
 
   void _onSignInPressed(BuildContext context, bool isLoading) {
     if (isLoading) return;
+    setState(() {
+      _authErrorMessage = null;
+    });
 
     if (_formKey.currentState!.validate()) {
       context.read<AuthBloc>().add(
@@ -62,9 +96,9 @@ class LoginScreenState extends State<LoginScreen> {
     return BlocListener<AuthBloc, AuthState>(
       listener: (context, state) async {
         if (state is AuthFailure) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(state.message), backgroundColor: Colors.red),
-          );
+          setState(() {
+            _authErrorMessage = _formatFriendlyAuthError(state.message);
+          });
         }
         if (state is Authenticated) {
           final router = GoRouter.of(context);
@@ -108,7 +142,9 @@ class LoginScreenState extends State<LoginScreen> {
                           _buildPasswordField(),
                           const SizedBox(height: 10),
                           _buildForgotPasswordButton(),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 12),
+                          _buildAuthErrorBanner(),
+                          const SizedBox(height: 8),
                           _buildSignInButton(context, isLoading),
                           const SizedBox(height: 20),
                           _buildSignUpLink(context),
@@ -280,6 +316,56 @@ class LoginScreenState extends State<LoginScreen> {
       child: TextButton(
         onPressed: () => context.push('/forgot-password'),
         child: Text("Forgot password?", style: AppTypography.captionLink),
+      ),
+    );
+  }
+
+  Widget _buildAuthErrorBanner() {
+    if (_authErrorMessage == null) return const SizedBox.shrink();
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF2F0),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFFFCCC7)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 1),
+            child: Icon(
+              Icons.error_outline_rounded,
+              color: Color(0xFFCF1322),
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _authErrorMessage!,
+                  style: AppTypography.body.copyWith(
+                    color: const Color(0xFF820014),
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+            icon: const Icon(Icons.close, size: 18, color: Color(0xFF820014)),
+            onPressed: _clearAuthError,
+          ),
+        ],
       ),
     );
   }
