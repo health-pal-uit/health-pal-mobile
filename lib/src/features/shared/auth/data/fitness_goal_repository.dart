@@ -8,6 +8,7 @@ abstract class FitnessGoalRepository {
   );
   Future<Either<Failure, Map<String, dynamic>>> getFitnessGoal();
   Future<Either<Failure, Map<String, dynamic>>> updateFitnessGoal(
+    String goalId,
     Map<String, dynamic> data,
   );
   Future<Either<Failure, Map<String, dynamic>>> getRecommendations();
@@ -46,10 +47,11 @@ class FitnessGoalRepositoryImpl implements FitnessGoalRepository {
 
   @override
   Future<Either<Failure, Map<String, dynamic>>> updateFitnessGoal(
+    String goalId,
     Map<String, dynamic> data,
   ) async {
     try {
-      final result = await remoteDataSource.updateFitnessGoal(data);
+      final result = await remoteDataSource.updateFitnessGoal(goalId, data);
       return Right(result);
     } catch (e) {
       return Left(ServerFailure(e.toString()));

@@ -32,8 +32,9 @@ class _MealAnalysisResultsScreenState extends State<MealAnalysisResultsScreen> {
   late String _selectedMealType;
   final TextEditingController _searchController = TextEditingController();
 
-  List _results = [];
+  List<Map<String, dynamic>> _results = [];
   bool _isLoading = false;
+  int _searchVersion = 0;
   String? _errorText;
   String? _lastQuery;
 
@@ -102,10 +103,13 @@ class _MealAnalysisResultsScreenState extends State<MealAnalysisResultsScreen> {
   }
 
   Future<void> _searchByName(String rawQuery) async {
+    final version = ++_searchVersion;
     final displayQuery = rawQuery.trim();
     final query = _normalizeSearchQuery(displayQuery);
     if (query.isEmpty) {
       setState(() {
+        _isLoading = false;
+        _results = [];
         _errorText = 'Please enter a food or ingredient name.';
       });
       return;
@@ -118,41 +122,15 @@ class _MealAnalysisResultsScreenState extends State<MealAnalysisResultsScreen> {
       _results = [];
     });
 
-    try {
-      final repo = context.read<MealRepository>();
-      final mealsRes = await repo.searchMeals(query);
-      final ingRes = await repo.searchIngredients(query);
-
-      final combined = [];
-
-      mealsRes.fold((_) {}, (list) {
-        for (final item in list) {
-          if (item is Map<String, dynamic>) {
-            combined.add({...item, '_isMeal': true});
-          }
-        }
-      });
-
-      ingRes.fold((_) {}, (list) {
-        for (final item in list) {
-          if (item is Map<String, dynamic>) {
-            combined.add({...item, '_isMeal': false});
-          }
-        }
-      });
-
-      if (!mounted) return;
-      setState(() {
-        _results = combined;
-        _isLoading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-        _errorText = e.toString();
-      });
-    }
+    final result = await context.read<MealRepository>().searchFoods(query);
+    if (!mounted || version != _searchVersion) return;
+    setState(() {
+      _isLoading = false;
+      result.fold(
+        (failure) => _errorText = failure.message,
+        (foods) => _results = foods,
+      );
+    });
   }
 
   @override

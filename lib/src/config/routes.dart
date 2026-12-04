@@ -67,6 +67,7 @@ class AppRoutes {
     FitnessProfileRepository fitnessProfileRepo,
     GoogleFitRepository googleFitRepo,
   ) {
+    final diaryChanges = ValueNotifier(0);
     return GoRouter(
       initialLocation: '/',
       refreshListenable: GoRouterRefreshStream(authBloc.stream),
@@ -446,6 +447,7 @@ class AppRoutes {
               bottomNavigationBar: CustomBottomNav(
                 currentIndex: _calculateSelectedIndex(state),
                 onTap: (index) => _onItemTapped(context, index),
+                onMealSaved: () => diaryChanges.value++,
               ),
             );
           },
@@ -466,7 +468,8 @@ class AppRoutes {
                 }
                 return null;
               },
-              builder: (context, state) => const HomeScreen(),
+              builder:
+                  (context, state) => HomeScreen(diaryChanges: diaryChanges),
             ),
             GoRoute(
               path: '/advisor',

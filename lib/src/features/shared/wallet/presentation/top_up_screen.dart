@@ -13,12 +13,12 @@ class _TopUpScreenState extends State<TopUpScreen> {
   final WalletRepository _walletRepo = WalletRepository();
 
   final List<Map<String, dynamic>> _topUpPackages = [
-    {'tokens': 50, 'price': '49.000đ', 'bonus': null},
-    {'tokens': 100, 'price': '99.000đ', 'bonus': null},
-    {'tokens': 200, 'price': '189.000đ', 'bonus': 'Save 5%'},
-    {'tokens': 500, 'price': '449.000đ', 'bonus': 'Save 10%'},
-    {'tokens': 1000, 'price': '849.000đ', 'bonus': 'Best Value'},
-    {'tokens': 2000, 'price': '1.599.000đ', 'bonus': 'Pro Pack'},
+    {'tokens': 50, 'price': '49,000 VND', 'bonus': null},
+    {'tokens': 100, 'price': '99,000 VND', 'bonus': null},
+    {'tokens': 200, 'price': '189,000 VND', 'bonus': 'Save 5%'},
+    {'tokens': 500, 'price': '449,000 VND', 'bonus': 'Save 10%'},
+    {'tokens': 1000, 'price': '849,000 VND', 'bonus': 'Best Value'},
+    {'tokens': 2000, 'price': '1,599,000 VND', 'bonus': 'Pro Pack'},
   ];
 
   Future<void> _handlePurchase(int tokenAmount) async {
@@ -31,7 +31,7 @@ class _TopUpScreenState extends State<TopUpScreen> {
               children: [
                 CircularProgressIndicator(color: Colors.orange),
                 SizedBox(width: 16),
-                Expanded(child: Text("Đang kết nối Google Play...")),
+                Expanded(child: Text("Connecting to Google Play…")),
               ],
             ),
           ),

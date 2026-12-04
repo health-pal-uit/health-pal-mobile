@@ -3,7 +3,10 @@ import 'package:dio/dio.dart';
 abstract class FitnessGoalRemoteDataSource {
   Future<Map<String, dynamic>> createFitnessGoal(Map<String, dynamic> data);
   Future<Map<String, dynamic>> getFitnessGoal();
-  Future<Map<String, dynamic>> updateFitnessGoal(Map<String, dynamic> data);
+  Future<Map<String, dynamic>> updateFitnessGoal(
+    String goalId,
+    Map<String, dynamic> data,
+  );
   Future<Map<String, dynamic>> getRecommendations();
   Future<Map<String, dynamic>> applyRecommendations();
   Future<Map<String, dynamic>> getMealRecommendations(
@@ -54,10 +57,11 @@ class FitnessGoalRemoteDataSourceImpl implements FitnessGoalRemoteDataSource {
 
   @override
   Future<Map<String, dynamic>> updateFitnessGoal(
+    String goalId,
     Map<String, dynamic> data,
   ) async {
     try {
-      final response = await dio.patch('/fitness-goals/current', data: data);
+      final response = await dio.patch('/fitness-goals/$goalId', data: data);
 
       if (response.statusCode == 200) {
         return response.data;

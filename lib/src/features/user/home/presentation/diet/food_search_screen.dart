@@ -27,6 +27,7 @@ class _FoodSearchScreenState extends State<FoodSearchScreen> {
   int _selectedTabIndex = 0;
   final List<String> _tabs = ['All', 'Favorites', 'My Meals'];
   bool _isLoading = false;
+  int _searchVersion = 0;
   String? _errorMessage;
 
   @override
@@ -83,43 +84,37 @@ class _FoodSearchScreenState extends State<FoodSearchScreen> {
 
   void _onSearchChanged() {
     final query = _searchController.text.trim();
+    final version = ++_searchVersion;
     if (query.isNotEmpty) {
-      _searchMeals(query);
+      _searchFoods(query, version);
     } else {
       setState(() {
+        _isLoading = false;
         _searchResults = [];
         _errorMessage = null;
       });
     }
   }
 
-  Future<void> _searchMeals(String query) async {
+  Future<void> _searchFoods(String query, int version) async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _searchResults = [];
     });
 
     final repository = context.read<MealRepository>();
 
-    final result = await repository.searchMeals(query);
+    final result = await repository.searchFoods(query);
 
-    if (mounted) {
+    if (!mounted || version != _searchVersion) return;
+    setState(() {
+      _isLoading = false;
       result.fold(
-        (failure) {
-          setState(() {
-            _isLoading = false;
-            _errorMessage = failure.message;
-            _searchResults = [];
-          });
-        },
-        (meals) {
-          setState(() {
-            _isLoading = false;
-            _searchResults = meals.cast<Map<String, dynamic>>();
-          });
-        },
+        (failure) => _errorMessage = failure.message,
+        (foods) => _searchResults = foods,
       );
-    }
+    });
   }
 
   List<Map<String, dynamic>> get _filteredResults {
@@ -235,15 +230,15 @@ class _FoodSearchScreenState extends State<FoodSearchScreen> {
                 tabs: _tabs.map((tabName) => Tab(text: tabName)).toList(),
               ),
               Expanded(
-                child: Container(
-                  margin: const EdgeInsets.only(top: 16.0),
-                  decoration: BoxDecoration(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 16.0),
+                  child: Material(
                     color: Colors.white,
-                    borderRadius: BorderRadius.vertical(
+                    borderRadius: const BorderRadius.vertical(
                       top: Radius.circular(20),
                     ),
+                    child: _buildContent(),
                   ),
-                  child: _buildContent(),
                 ),
               ),
             ],
@@ -343,7 +338,7 @@ class _FoodSearchScreenState extends State<FoodSearchScreen> {
       }
       return Center(
         child: Text(
-          'No meals found',
+          _selectedTabIndex == 0 ? 'No foods found' : 'No meals found',
           style: AppTypography.body.copyWith(color: AppColors.textSecondary),
         ),
       );
@@ -403,8 +398,13 @@ class _FoodSearchScreenState extends State<FoodSearchScreen> {
           title: Text(name),
           subtitle: Row(
             children: [
-              const Flexible(
-                child: Text('per 100g', overflow: TextOverflow.ellipsis),
+              Flexible(
+                child: Text(
+                  meal['_isMeal'] == false
+                      ? 'Ingredient · per 100 g'
+                      : 'Meal · per 100 g',
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
               if (isPending) ...[
                 const SizedBox(width: 4),
@@ -459,15 +459,15 @@ class _FoodSearchScreenState extends State<FoodSearchScreen> {
               ),
             );
 
-            // Reload favorites and user recipes when returning from meal detail
-            if (context.mounted) {
+            if (!context.mounted) return;
+            if (result == true) {
+              Navigator.pop(context, {
+                'success': true,
+                'date': widget.selectedDate,
+              });
+            } else {
               _loadFavoriteMeals();
               _loadUserRecipes();
-            }
-
-            if (result is Map && result['success'] == true && context.mounted) {
-              // Pass the result back to home screen with date info
-              Navigator.pop(context, result);
             }
           },
         );

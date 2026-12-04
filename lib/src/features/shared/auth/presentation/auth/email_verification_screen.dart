@@ -75,7 +75,7 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Đã gửi lại email xác nhận.'),
+          content: Text('Verification email sent again.'),
           backgroundColor: Colors.blue,
         ),
       );

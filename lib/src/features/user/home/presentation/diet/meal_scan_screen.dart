@@ -127,8 +127,8 @@ class _MealScanScreenState extends State<MealScanScreen> {
           _isAnalyzing = false;
         });
 
-        result.fold(
-          (failure) {
+        await result.fold(
+          (failure) async {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text('Analysis failed: ${failure.message}'),
@@ -136,10 +136,10 @@ class _MealScanScreenState extends State<MealScanScreen> {
               ),
             );
           },
-          (recognitionResult) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
+          (recognitionResult) async {
+            final navigator = Navigator.of(context);
+            final saved = await navigator.push<bool>(
+              MaterialPageRoute<bool>(
                 builder:
                     (context) => MealAnalysisResultsScreen(
                       recognitionResult: recognitionResult,
@@ -147,6 +147,7 @@ class _MealScanScreenState extends State<MealScanScreen> {
                     ),
               ),
             );
+            if (saved == true && mounted) navigator.pop(true);
           },
         );
       }

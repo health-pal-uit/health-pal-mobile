@@ -7,12 +7,14 @@ import 'package:flutter/material.dart';
 class MealDiaryCard extends StatefulWidget {
   final List<dynamic>? dailyMeals;
   final Function(String mealType)? onAddMeal;
+  final Future<void> Function()? onMealsChanged;
   final String? selectedDate; // Format: "DD/MM/YYYY"
 
   const MealDiaryCard({
     super.key,
     this.dailyMeals,
     this.onAddMeal,
+    this.onMealsChanged,
     this.selectedDate,
   });
 
@@ -182,26 +184,30 @@ class _MealDiaryCardState extends State<MealDiaryCard>
           ),
           const SizedBox(height: 16),
           InkWell(
-            onTap: () {
-              if (widget.dailyMeals != null && widget.dailyMeals!.isNotEmpty) {
-                final dateStr =
-                    widget.selectedDate ??
-                    (() {
-                      final now = DateTime.now();
-                      return '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}';
-                    })();
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder:
-                        (context) => MealDiaryDetailScreen(
-                          dailyMeals: widget.dailyMeals!,
-                          selectedDate: dateStr,
+            onTap:
+                widget.dailyMeals == null
+                    ? null
+                    : () async {
+                      final dateStr =
+                          widget.selectedDate ??
+                          (() {
+                            final now = DateTime.now();
+                            return '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}';
+                          })();
+                      final changed = await Navigator.push<bool>(
+                        context,
+                        MaterialPageRoute<bool>(
+                          builder:
+                              (context) => MealDiaryDetailScreen(
+                                dailyMeals: widget.dailyMeals!,
+                                selectedDate: dateStr,
+                              ),
                         ),
-                  ),
-                );
-              }
-            },
+                      );
+                      if (mounted && changed == true) {
+                        await widget.onMealsChanged?.call();
+                      }
+                    },
             child: Container(
               padding: const EdgeInsets.symmetric(vertical: 12),
               decoration: BoxDecoration(
@@ -212,7 +218,7 @@ class _MealDiaryCardState extends State<MealDiaryCard>
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
-                    'View Meal Details',
+                    'Manage Logged Meals',
                     style: AppTypography.body.copyWith(
                       color: AppColors.primary,
                       fontWeight: FontWeight.w600,

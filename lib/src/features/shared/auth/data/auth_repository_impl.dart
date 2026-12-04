@@ -36,11 +36,17 @@ class AuthRepositoryImpl implements AuthRepository {
 
       return userResult.fold((failure) => Left(failure), (user) => Right(user));
     } on DioException catch (e) {
-      return Left(ServerFailure(e.message ?? 'Lỗi không xác định'));
-    } on FormatException catch (e) {
-      return Left(ServerFailure('Lỗi giải mã token: ${e.message}'));
-    } catch (e) {
-      return Left(ServerFailure('Đã xảy ra lỗi: ${e.toString()}'));
+      return Left(
+        ServerFailure(
+          e.response?.statusCode == 401
+              ? 'Incorrect email or password.'
+              : 'Unable to sign in. Please try again.',
+        ),
+      );
+    } on FormatException {
+      return Left(ServerFailure('Could not read the session token.'));
+    } catch (_) {
+      return Left(ServerFailure('Something went wrong.'));
     }
   }
 
@@ -62,9 +68,9 @@ class AuthRepositoryImpl implements AuthRepository {
       );
       return const Right(null);
     } on DioException catch (e) {
-      return Left(ServerFailure(e.message ?? 'Lỗi không xác định'));
-    } catch (e) {
-      return Left(ServerFailure('Đã xảy ra lỗi'));
+      return Left(ServerFailure(e.message ?? 'An unexpected error occurred.'));
+    } catch (_) {
+      return Left(ServerFailure('Something went wrong.'));
     }
   }
 
@@ -75,7 +81,7 @@ class AuthRepositoryImpl implements AuthRepository {
       await localDataSource.deleteToken();
       return const Right(null);
     } on DioException catch (e) {
-      return Left(ServerFailure(e.message ?? 'Lỗi không xác định'));
+      return Left(ServerFailure(e.message ?? 'An unexpected error occurred.'));
     }
   }
 
@@ -85,9 +91,9 @@ class AuthRepositoryImpl implements AuthRepository {
       final isVerified = await remoteDataSource.checkVerification(email);
       return Right(isVerified);
     } on DioException catch (e) {
-      return Left(ServerFailure(e.message ?? 'Lỗi không xác định'));
-    } catch (e) {
-      return Left(ServerFailure('Đã xảy ra lỗi: ${e.toString()}'));
+      return Left(ServerFailure(e.message ?? 'An unexpected error occurred.'));
+    } catch (_) {
+      return Left(ServerFailure('Something went wrong.'));
     }
   }
 
@@ -97,9 +103,9 @@ class AuthRepositoryImpl implements AuthRepository {
       final userModel = await remoteDataSource.getCurrentUser();
       return Right(userModel.toEntity());
     } on DioException catch (e) {
-      return Left(ServerFailure(e.message ?? 'Lỗi không xác định'));
-    } catch (e) {
-      return Left(ServerFailure('Đã xảy ra lỗi: ${e.toString()}'));
+      return Left(ServerFailure(e.message ?? 'An unexpected error occurred.'));
+    } catch (_) {
+      return Left(ServerFailure('Something went wrong.'));
     }
   }
 
@@ -135,10 +141,10 @@ class AuthRepositoryImpl implements AuthRepository {
       final userResult = await getCurrentUser();
 
       return userResult.fold((failure) => Left(failure), (user) => Right(user));
-    } on FormatException catch (e) {
-      return Left(ServerFailure('Lỗi giải mã token: ${e.message}'));
-    } catch (e) {
-      return Left(ServerFailure('Đã xảy ra lỗi: ${e.toString()}'));
+    } on FormatException {
+      return Left(ServerFailure('Could not read the session token.'));
+    } catch (_) {
+      return Left(ServerFailure('Something went wrong.'));
     }
   }
 

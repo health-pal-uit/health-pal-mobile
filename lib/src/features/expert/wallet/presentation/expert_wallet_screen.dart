@@ -265,7 +265,7 @@ class _ExpertWalletScreenState extends State<ExpertWalletScreen> {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(
                                       content: Text(
-                                        'Tính năng rút tiền đang được phát triển!',
+                                        'Withdrawals are coming soon.',
                                       ),
                                     ),
                                   );

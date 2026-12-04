@@ -28,6 +28,32 @@ abstract class MealRepository {
   );
 }
 
+extension FoodCatalogueSearch on MealRepository {
+  Future<Either<Failure, List<Map<String, dynamic>>>> searchFoods(
+    String name,
+  ) async {
+    final [meals, ingredients] = await Future.wait([
+      searchMeals(name),
+      searchIngredients(name),
+    ]);
+    final results = <Map<String, dynamic>>[];
+    Failure? failure;
+    for (final (response, isMeal) in [(meals, true), (ingredients, false)]) {
+      response.fold(
+        (error) => failure ??= error,
+        (rows) => results.addAll(
+          rows.whereType<Map<String, dynamic>>().map(
+            (row) => {...row, '_isMeal': isMeal},
+          ),
+        ),
+      );
+    }
+    final searchFailure = failure;
+    if (results.isEmpty && searchFailure != null) return Left(searchFailure);
+    return Right(results);
+  }
+}
+
 class MealRepositoryImpl implements MealRepository {
   final MealRemoteDataSource remoteDataSource;
 

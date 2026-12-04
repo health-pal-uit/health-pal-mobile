@@ -37,6 +37,7 @@ class _MealDetailScreenState extends State<MealDetailScreen> {
   List<Map<String, dynamic>> _ingredientDetails = [];
   bool _isLoadingIngredients = false;
   bool _isDeleting = false;
+  bool get _isIngredient => widget.meal['_isMeal'] == false;
 
   // Common serving sizes
   final List<Map<String, dynamic>> _servingSizes = [
@@ -49,6 +50,7 @@ class _MealDetailScreenState extends State<MealDetailScreen> {
   @override
   void initState() {
     super.initState();
+    if (_isIngredient) return;
     _checkFavoriteStatus();
     _loadIngredients().then((_) {
       // Update portion controller after ingredients are loaded
@@ -328,19 +330,25 @@ class _MealDetailScreenState extends State<MealDetailScreen> {
   }
 
   Future<void> _addToMeal() async {
-    final mealId = widget.meal['id'];
-    if (mealId == null) {
+    final foodId = widget.meal['id'];
+    if (foodId is! String || foodId.isEmpty) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Invalid meal data')));
+      ).showSnackBar(const SnackBar(content: Text('Invalid food data')));
+      return;
+    }
+
+    final quantityKg = _portionSize / 1000;
+    if (!quantityKg.isFinite || quantityKg <= 0) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Enter a valid portion.')));
       return;
     }
 
     setState(() => _isAdding = true);
 
     final repository = context.read<DailyMealRepository>();
-
-    final quantityKg = _portionSize / 1000;
 
     final loggedAt =
         widget.selectedDate ??
@@ -349,12 +357,21 @@ class _MealDetailScreenState extends State<MealDetailScreen> {
           return '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}';
         })();
 
-    final result = await repository.addDailyMeal(
-      mealId: mealId,
-      mealType: widget.mealType.toLowerCase(),
-      quantityKg: quantityKg,
-      loggedAt: loggedAt,
-    );
+    final mealType = widget.mealType.toLowerCase();
+    final result =
+        await (_isIngredient
+            ? repository.addDailyIngredient(
+              ingredientId: foodId,
+              mealType: mealType,
+              quantityKg: quantityKg,
+              loggedAt: loggedAt,
+            )
+            : repository.addDailyMeal(
+              mealId: foodId,
+              mealType: mealType,
+              quantityKg: quantityKg,
+              loggedAt: loggedAt,
+            ));
 
     if (mounted) {
       setState(() => _isAdding = false);
@@ -362,7 +379,7 @@ class _MealDetailScreenState extends State<MealDetailScreen> {
       result.fold(
         (failure) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to add meal: ${failure.message}')),
+            SnackBar(content: Text('Failed to save food: ${failure.message}')),
           );
         },
         (data) {
@@ -418,51 +435,52 @@ class _MealDetailScreenState extends State<MealDetailScreen> {
           onPressed: () => Navigator.pop(context),
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8.0),
-            child:
-                _isUserContribution
-                    ? _isDeleting
-                        ? const Padding(
-                          padding: EdgeInsets.all(12.0),
-                          child: SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: AppColors.primary,
+          if (!_isIngredient)
+            Padding(
+              padding: const EdgeInsets.only(right: 8.0),
+              child:
+                  _isUserContribution
+                      ? _isDeleting
+                          ? const Padding(
+                            padding: EdgeInsets.all(12.0),
+                            child: SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.primary,
+                              ),
                             ),
+                          )
+                          : IconButton(
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              color: Colors.red,
+                              size: 26,
+                            ),
+                            onPressed: _deleteContributedMeal,
+                          )
+                      : _isLoadingFavorite
+                      ? const Padding(
+                        padding: EdgeInsets.all(12.0),
+                        child: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppColors.primary,
                           ),
-                        )
-                        : IconButton(
-                          icon: const Icon(
-                            Icons.delete_outline,
-                            color: Colors.red,
-                            size: 26,
-                          ),
-                          onPressed: _deleteContributedMeal,
-                        )
-                    : _isLoadingFavorite
-                    ? const Padding(
-                      padding: EdgeInsets.all(12.0),
-                      child: SizedBox(
-                        width: 24,
-                        height: 24,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppColors.primary,
                         ),
+                      )
+                      : IconButton(
+                        icon: Icon(
+                          _isFavorited ? Icons.favorite : Icons.favorite_border,
+                          color: _isFavorited ? Colors.red : Colors.black,
+                          size: 26,
+                        ),
+                        onPressed: _isTogglingFavorite ? null : _toggleFavorite,
                       ),
-                    )
-                    : IconButton(
-                      icon: Icon(
-                        _isFavorited ? Icons.favorite : Icons.favorite_border,
-                        color: _isFavorited ? Colors.red : Colors.black,
-                        size: 26,
-                      ),
-                      onPressed: _isTogglingFavorite ? null : _toggleFavorite,
-                    ),
-          ),
+            ),
         ],
       ),
       body: Column(
