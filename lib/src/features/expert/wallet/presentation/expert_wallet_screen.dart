@@ -1,4 +1,5 @@
 import 'package:da1/src/config/theme/app_colors.dart';
+import 'package:da1/src/features/shared/wallet/presentation/transaction_details_sheet.dart';
 import 'package:da1/src/core/bloc/auth/auth.dart';
 import 'package:da1/src/features/expert/dashboard/presentation/widgets/expert_bottom_nav.dart';
 import 'package:da1/src/features/shared/wallet/data/wallet_repository.dart';
@@ -7,8 +8,6 @@ import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:flutter/services.dart'; // Thêm import này cho Clipboard
-import 'package:url_launcher/url_launcher.dart'; // Thêm import này cho url_launcher
 
 class ExpertWalletScreen extends StatefulWidget {
   const ExpertWalletScreen({super.key});
@@ -473,7 +472,7 @@ class _ExpertWalletScreenState extends State<ExpertWalletScreen> {
               : Colors.grey;
 
       return GestureDetector(
-        onTap: () => _showTransactionDetails(tx),
+        onTap: () => showWalletTransactionDetails(context, tx, expert: true),
         child: Container(
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.all(16),
@@ -611,154 +610,6 @@ class _ExpertWalletScreenState extends State<ExpertWalletScreen> {
         ),
       );
     });
-  }
-
-  void _showTransactionDetails(TransactionModel tx) {
-    final isCredit = tx.type == 'credit';
-    final isSuccess = tx.status == 'success';
-    final dateStr = DateFormat('dd/MM/yyyy HH:mm:ss').format(tx.createdAt);
-
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder:
-          (context) => Padding(
-            padding: const EdgeInsets.all(24.0),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 48,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade300,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                Icon(
-                  isSuccess ? Icons.check_circle : Icons.error,
-                  color: isSuccess ? Colors.green : Colors.red,
-                  size: 64,
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  '${isCredit ? '+' : '-'}${tx.amount} T',
-                  style: TextStyle(
-                    fontSize: 32,
-                    fontWeight: FontWeight.bold,
-                    color:
-                        isSuccess
-                            ? (isCredit ? Colors.green : Colors.red)
-                            : Colors.grey,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  isSuccess ? 'Transaction Successful' : 'Transaction Failed',
-                  style: TextStyle(
-                    color: isSuccess ? Colors.green : Colors.red,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const Divider(height: 32),
-                _buildDetailRow('Time', dateStr),
-                _buildDetailRow(
-                  'Description',
-                  tx.note ??
-                      (isCredit ? 'Consultation Earnings' : 'Withdrawal'),
-                ),
-                _buildDetailRow(
-                  'Transaction Type',
-                  isCredit ? 'Received Tokens' : 'Withdrawn Tokens',
-                ),
-
-                if (tx.txHash != null) ...[
-                  const Divider(height: 32),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Blockchain Tx Hash',
-                        style: TextStyle(color: Colors.grey),
-                      ),
-                      Row(
-                        children: [
-                          Text(
-                            '${tx.txHash!.substring(0, 6)}...${tx.txHash!.substring(tx.txHash!.length - 4)}',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          IconButton(
-                            icon: const Icon(
-                              Icons.copy,
-                              size: 16,
-                              color: Colors.blue,
-                            ),
-                            onPressed: () {
-                              Clipboard.setData(
-                                ClipboardData(text: tx.txHash!),
-                              );
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Hash copied!')),
-                              );
-                            },
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: () async {
-                        final url = Uri.parse(
-                          'https://sepolia.etherscan.io/tx/${tx.txHash}',
-                        );
-                        if (await canLaunchUrl(url)) {
-                          await launchUrl(
-                            url,
-                            mode: LaunchMode.externalApplication,
-                          );
-                        }
-                      },
-                      icon: const Icon(Icons.open_in_browser),
-                      label: const Text('View on Etherscan'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF2563EB),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-    );
-  }
-
-  Widget _buildDetailRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: const TextStyle(color: Colors.grey)),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: const TextStyle(fontWeight: FontWeight.w500),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   void _handleNavigation(BuildContext context, int index) {
