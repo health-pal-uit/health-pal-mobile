@@ -348,7 +348,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                _formatTime(session.createdAt),
+                _formatTime(session.createdAt.toLocal()),
                 style: TextStyle(color: Colors.grey[500], fontSize: 12),
               ),
             ],

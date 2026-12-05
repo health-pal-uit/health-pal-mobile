@@ -7,20 +7,27 @@ import 'package:intl/intl.dart';
 
 class AdvisorBookingScreen extends StatefulWidget {
   final Expert expert;
+  final AdvisorRepository? repository;
 
-  const AdvisorBookingScreen({super.key, required this.expert});
+  const AdvisorBookingScreen({
+    super.key,
+    required this.expert,
+    this.repository,
+  });
 
   @override
   State<AdvisorBookingScreen> createState() => _AdvisorBookingScreenState();
 }
 
 class _AdvisorBookingScreenState extends State<AdvisorBookingScreen> {
-  final AdvisorRepository _repository = AdvisorRepository();
+  late final AdvisorRepository _repository =
+      widget.repository ?? AdvisorRepository();
 
   DateTime? _selectedDate;
   TimeOfDay? _selectedTime;
   final TextEditingController _noteController = TextEditingController();
   bool _isSubmitting = false;
+  late String _consultationType;
 
   late final List<DateTime> _availableDates;
   final List<TimeOfDay> _timeSlots = const [
@@ -36,6 +43,7 @@ class _AdvisorBookingScreenState extends State<AdvisorBookingScreen> {
   @override
   void initState() {
     super.initState();
+    _consultationType = widget.expert.canDoVideo ? 'video' : 'chat';
     _generateDates();
   }
 
@@ -90,7 +98,7 @@ class _AdvisorBookingScreenState extends State<AdvisorBookingScreen> {
 
       final success = await _repository.createBooking(
         expertId: widget.expert.id,
-        callType: 'video', // Auto choose video here
+        callType: _consultationType,
         scheduledAt: scheduledAtUtc,
         clientNote: _noteController.text.trim(),
       );
@@ -143,6 +151,32 @@ class _AdvisorBookingScreenState extends State<AdvisorBookingScreen> {
                 children: [
                   _buildExpertSummary(),
                   const SizedBox(height: 32),
+
+                  _buildSectionTitle('Consultation type'),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final (value, label) in [
+                        ('chat', 'Chat'),
+                        ('audio', 'Audio'),
+                        if (widget.expert.canDoVideo) ('video', 'Video'),
+                      ])
+                        ChoiceChip(
+                          label: Text(label),
+                          selected: _consultationType == value,
+                          onSelected:
+                              _isSubmitting
+                                  ? null
+                                  : (selected) {
+                                    if (selected) {
+                                      setState(() => _consultationType = value);
+                                    }
+                                  },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
 
                   _buildSectionTitle('Select Date'),
                   const SizedBox(height: 16),

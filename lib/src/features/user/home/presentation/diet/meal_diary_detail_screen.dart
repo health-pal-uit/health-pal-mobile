@@ -2,6 +2,7 @@ import 'package:da1/src/config/theme/app_colors.dart';
 import 'package:da1/src/config/theme/typography.dart';
 import 'package:da1/src/core/services/local_notification_service.dart';
 import 'package:da1/src/features/user/home/data/daily_meal_repository.dart';
+import 'package:da1/src/features/user/home/presentation/widgets/diary_amount_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -23,7 +24,7 @@ class MealDiaryDetailScreen extends StatefulWidget {
 class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
   final Map<String, List<Map<String, dynamic>>> _groupedMeals = {};
   List<dynamic> _currentMeals = [];
-  bool _isDeleting = false;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -49,12 +50,15 @@ class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
 
   Future<void> _deleteMeal(Map<String, dynamic> meal) async {
     final repository = context.read<DailyMealRepository>();
+    final isIngredient = meal['_isMeal'] == false;
+    final foodType = isIngredient ? 'ingredient' : 'meal';
+    final deleteTitle = isIngredient ? 'Delete Ingredient' : 'Delete Meal';
     final mealId = meal['id'] as String?;
     if (mealId == null) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Cannot delete meal: missing ID'),
+          SnackBar(
+            content: Text('Cannot delete $foodType: missing ID'),
             backgroundColor: Colors.red,
           ),
         );
@@ -66,8 +70,8 @@ class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
       context: context,
       builder:
           (context) => AlertDialog(
-            title: const Text('Delete Meal'),
-            content: const Text('Are you sure you want to delete this meal?'),
+            title: Text(deleteTitle),
+            content: Text('Are you sure you want to delete this $foodType?'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
@@ -82,23 +86,26 @@ class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
           ),
     );
 
-    if (confirmed != true) return;
+    if (!mounted || _isSaving || confirmed != true) return;
 
     setState(() {
-      _isDeleting = true;
+      _isSaving = true;
     });
 
     try {
-      final result = await repository.deleteDailyMeal(dailyMealId: mealId);
+      final result = await repository.deleteDailyMeal(
+        dailyMealId: mealId,
+        isIngredient: isIngredient,
+      );
       result.fold(
         (failure) {
           if (mounted) {
             setState(() {
-              _isDeleting = false;
+              _isSaving = false;
             });
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('Failed to delete meal: ${failure.message}'),
+                content: Text('Could not delete the $foodType. Try again.'),
                 backgroundColor: Colors.red,
               ),
             );
@@ -107,22 +114,22 @@ class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
         (response) {
           if (mounted) {
             setState(() {
-              _currentMeals.removeWhere((m) => m['id'] == mealId);
+              _currentMeals.remove(meal);
               _groupMealsByType();
-              _isDeleting = false;
+              _isSaving = false;
             });
 
             final mealDetail = meal['meal'] as Map<String, dynamic>?;
-            final mealName = mealDetail?['name'] ?? 'Meal';
+            final mealName = mealDetail?['name'] ?? 'Food';
 
             LocalNotificationService().showSuccessNotification(
-              title: 'Meal Deleted',
+              title: isIngredient ? 'Ingredient Deleted' : 'Meal Deleted',
               body: '$mealName has been removed from your diary',
             );
 
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Meal deleted successfully'),
+              SnackBar(
+                content: Text('$mealName removed from your diary'),
                 backgroundColor: Colors.green,
               ),
             );
@@ -130,14 +137,14 @@ class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
           }
         },
       );
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() {
-          _isDeleting = false;
+          _isSaving = false;
         });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error deleting meal: $e'),
+            content: Text('Could not delete the meal. Try again.'),
             backgroundColor: Colors.red,
           ),
         );
@@ -253,6 +260,10 @@ class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
                 child: ListView(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   children: [
+                    if (_currentMeals.isEmpty)
+                      const Center(
+                        child: Text('No meals logged for this day.'),
+                      ),
                     _buildMealTypeSection('breakfast'),
                     _buildMealTypeSection('lunch'),
                     _buildMealTypeSection('dinner'),
@@ -264,7 +275,7 @@ class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
             ],
           ),
         ),
-        if (_isDeleting)
+        if (_isSaving)
           Container(
             color: Colors.black.withValues(alpha: 0.3),
             child: const Center(child: CircularProgressIndicator()),
@@ -322,18 +333,15 @@ class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
   }
 
   void _showMealOptions(Map<String, dynamic> meal) {
+    if (_isSaving) return;
+    final isIngredient = meal['_isMeal'] == false;
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
       builder:
-          (context) => Container(
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.only(
-                topLeft: Radius.circular(20),
-                topRight: Radius.circular(20),
-              ),
-            ),
+          (context) => Material(
+            color: Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -352,7 +360,7 @@ class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
                     LucideIcons.pencil,
                     color: AppColors.primary,
                   ),
-                  title: const Text('Edit Meal'),
+                  title: const Text('Edit Portion'),
                   onTap: () {
                     Navigator.pop(context);
                     _editMeal(meal);
@@ -360,9 +368,9 @@ class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
                 ),
                 ListTile(
                   leading: const Icon(LucideIcons.trash2, color: Colors.red),
-                  title: const Text(
-                    'Delete Meal',
-                    style: TextStyle(color: Colors.red),
+                  title: Text(
+                    isIngredient ? 'Delete Ingredient' : 'Delete Meal',
+                    style: const TextStyle(color: Colors.red),
                   ),
                   onTap: () {
                     Navigator.pop(context);
@@ -376,83 +384,40 @@ class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
     );
   }
 
+  double? _portionGrams(Map<String, dynamic> meal) {
+    final kg = meal['quantity_kg'] as num?;
+    if (kg != null && kg.isFinite && kg > 0) return kg.toDouble() * 1000;
+
+    final detail = meal['meal'] as Map<String, dynamic>?;
+    final servings = meal['serving'] as num?;
+    final gramsPerServing = detail?['serving_gr'] as num?;
+    if (servings == null || gramsPerServing == null) return null;
+    final grams = servings * gramsPerServing;
+    return grams.isFinite && grams > 0 ? grams.toDouble() : null;
+  }
+
+  String _displayGrams(double grams) =>
+      grams.toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '');
+
   Future<void> _editMeal(Map<String, dynamic> meal) async {
-    final mealDetail = meal['meal'] as Map<String, dynamic>?;
-    final mealName = mealDetail?['name'] ?? 'Unknown';
-    final currentQuantityKg = (meal['quantity_kg'] ?? 0) as num;
-    final currentQuantityG = (currentQuantityKg.toDouble() * 1000).round();
-
-    final quantityController = TextEditingController(
-      text: currentQuantityG.toString(),
-    );
-
-    final result = await showDialog<double>(
+    final detail = meal['meal'] as Map<String, dynamic>?;
+    final grams = _portionGrams(meal);
+    final displayedGrams =
+        grams == null ? null : double.parse(_displayGrams(grams));
+    final newGrams = await showDiaryAmountDialog(
       context: context,
-      builder:
-          (context) => AlertDialog(
-            title: Text('Edit $mealName'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Adjust the portion size',
-                  style: AppTypography.body.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: quantityController,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: 'Quantity (grams)',
-                    suffixText: 'g',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  autofocus: true,
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel'),
-              ),
-              ElevatedButton(
-                onPressed: () {
-                  final newQuantityG = double.tryParse(quantityController.text);
-                  if (newQuantityG != null && newQuantityG > 0) {
-                    Navigator.pop(context, newQuantityG);
-                  } else {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Please enter a valid quantity'),
-                        backgroundColor: Colors.red,
-                      ),
-                    );
-                  }
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('Update'),
-              ),
-            ],
-          ),
+      title: 'Edit ${detail?['name'] ?? 'Meal'}',
+      label: 'Portion',
+      unit: 'g',
+      currentValue: displayedGrams,
     );
-
-    if (result == null) return;
-
-    final newQuantityKg = result / 1000;
-    if ((newQuantityKg - currentQuantityKg.toDouble()).abs() < 0.001) {
+    if (!mounted ||
+        _isSaving ||
+        newGrams == null ||
+        newGrams == displayedGrams) {
       return;
     }
-
-    await _updateMealQuantity(meal, newQuantityKg);
+    await _updateMealQuantity(meal, newGrams / 1000);
   }
 
   Future<void> _updateMealQuantity(
@@ -460,6 +425,7 @@ class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
     double newQuantityKg,
   ) async {
     final mealId = meal['id'] as String?;
+    final isIngredient = meal['_isMeal'] == false;
     if (mealId == null) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -473,7 +439,7 @@ class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
     }
 
     setState(() {
-      _isDeleting = true;
+      _isSaving = true;
     });
 
     final repository = context.read<DailyMealRepository>();
@@ -482,17 +448,18 @@ class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
       final result = await repository.updateDailyMeal(
         dailyMealId: mealId,
         quantityKg: newQuantityKg,
+        isIngredient: isIngredient,
       );
 
       result.fold(
         (failure) {
           if (mounted) {
             setState(() {
-              _isDeleting = false;
+              _isSaving = false;
             });
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('Failed to update meal: ${failure.message}'),
+                content: Text('Could not update the portion. Try again.'),
                 backgroundColor: Colors.red,
               ),
             );
@@ -500,28 +467,33 @@ class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
         },
         (response) {
           if (mounted) {
-            final index = _currentMeals.indexWhere((m) => m['id'] == mealId);
+            final index = _currentMeals.indexOf(meal);
             if (index != -1) {
-              _currentMeals[index] = response;
+              _currentMeals[index] = {
+                ...meal,
+                ...response,
+                if (isIngredient)
+                  'meal': response['ingredient'] ?? meal['meal'],
+              };
             }
 
             setState(() {
               _groupMealsByType();
-              _isDeleting = false;
+              _isSaving = false;
             });
 
             final mealDetail = meal['meal'] as Map<String, dynamic>?;
             final mealName = mealDetail?['name'] ?? 'Meal';
-            final quantityG = (newQuantityKg * 1000).round();
+            final quantityG = _displayGrams(newQuantityKg * 1000);
 
             LocalNotificationService().showSuccessNotification(
               title: 'Meal Updated',
-              body: '$mealName quantity updated to ${quantityG}g',
+              body: '$mealName quantity updated to $quantityG g',
             );
 
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('$mealName updated to ${quantityG}g'),
+                content: Text('$mealName updated to $quantityG g'),
                 backgroundColor: Colors.green,
               ),
             );
@@ -530,14 +502,14 @@ class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
           }
         },
       );
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() {
-          _isDeleting = false;
+          _isSaving = false;
         });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error updating meal: $e'),
+            content: Text('Could not update the portion. Try again.'),
             backgroundColor: Colors.red,
           ),
         );
@@ -546,11 +518,11 @@ class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
   }
 
   Widget _buildMealItem(Map<String, dynamic> meal) {
+    final isMeal = meal['_isMeal'] != false;
     final mealDetail = meal['meal'] as Map<String, dynamic>?;
     final name = mealDetail?['name'] ?? 'Unknown';
     final imageUrl = mealDetail?['image_url'] as String?;
-    final quantityKg = (meal['quantity_kg'] ?? 0) as num;
-    final quantityG = (quantityKg.toDouble() * 1000).round();
+    final quantityG = _portionGrams(meal);
     final totalKcal = (meal['total_kcal'] ?? 0) as num;
 
     return GestureDetector(
@@ -630,7 +602,9 @@ class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '${quantityG}g',
+                    quantityG == null
+                        ? 'Portion unavailable'
+                        : '${_displayGrams(quantityG)} g',
                     style: AppTypography.body.copyWith(
                       color: AppColors.textSecondary,
                       fontSize: 13,
@@ -648,6 +622,11 @@ class _MealDiaryDetailScreenState extends State<MealDiaryDetailScreen> {
                 color: AppColors.primary,
                 fontSize: 14,
               ),
+            ),
+            IconButton(
+              tooltip: isMeal ? 'Meal options' : 'Ingredient options',
+              icon: const Icon(Icons.more_vert),
+              onPressed: _isSaving ? null : () => _showMealOptions(meal),
             ),
           ],
         ),

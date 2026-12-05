@@ -1,6 +1,5 @@
 import 'package:da1/src/config/theme/app_colors.dart';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
 class AddActionBottomSheet extends StatelessWidget {
   const AddActionBottomSheet({super.key});
@@ -25,8 +24,7 @@ class AddActionBottomSheet extends StatelessWidget {
                 icon: Icons.search,
                 label: "Log Food",
                 onTap: () {
-                  Navigator.pop(context);
-                  context.push('/foodSearch');
+                  Navigator.pop(context, '/foodSearch');
                 },
               ),
               _quickAction(
@@ -35,8 +33,7 @@ class AddActionBottomSheet extends StatelessWidget {
                 icon: Icons.camera_alt,
                 label: "Meal Scan",
                 onTap: () {
-                  Navigator.pop(context);
-                  context.push('/meal-scan');
+                  Navigator.pop(context, '/meal-scan');
                 },
               ),
               _quickAction(

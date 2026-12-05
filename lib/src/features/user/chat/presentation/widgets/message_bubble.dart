@@ -150,7 +150,7 @@ class MessageBubble extends StatelessWidget {
                         ),
                       const SizedBox(height: 4),
                       Text(
-                        _formatTime(message.createdAt),
+                        _formatTime(message.createdAt.toLocal()),
                         style: TextStyle(
                           fontSize: 11,
                           color:

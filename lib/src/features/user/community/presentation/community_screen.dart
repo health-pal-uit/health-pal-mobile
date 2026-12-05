@@ -15,7 +15,9 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 class CommunityScreen extends StatefulWidget {
-  const CommunityScreen({super.key});
+  const CommunityScreen({super.key, this.apiClient});
+
+  final Dio? apiClient;
 
   @override
   State<CommunityScreen> createState() => _CommunityScreenState();
@@ -34,6 +36,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
   int _currentPage = 1;
   final int _limit = 10;
   bool _hasMoreData = true;
+  int _feedRequest = 0;
 
   UserModel? _currentUser;
   Dio? _dio;
@@ -53,7 +56,12 @@ class _CommunityScreenState extends State<CommunityScreen> {
   }
 
   Future<void> _initializeDataSource() async {
+    if (widget.apiClient case final client?) {
+      await _connect(client);
+      return;
+    }
     final token = await _storage.read(key: 'auth_token');
+    if (!mounted) return;
 
     if (token == null || token.isEmpty) {
       setState(() {
@@ -88,6 +96,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
       ),
     );
 
+    await _connect(dio);
+  }
+
+  Future<void> _connect(Dio dio) async {
     _postDataSource = PostRemoteDataSourceImpl(dio: dio);
     _dio = dio;
 
@@ -103,6 +115,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
     try {
       final authDataSource = AuthRemoteDataSourceImpl(dio: _dio!);
       final user = await authDataSource.getCurrentUser();
+      if (!mounted) return;
       setState(() {
         _currentUser = user;
       });
@@ -118,6 +131,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
   }
 
   Future<void> _loadPosts({bool isRefresh = false}) async {
+    final request = ++_feedRequest;
     if (_postDataSource == null) {
       setState(() {
         _errorMessage = 'Data source not initialized. Please login first.';
@@ -132,6 +146,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
           _currentPage = 1;
           _hasMoreData = true;
           _isLoading = true;
+          _isLoadingMore = false;
           _errorMessage = null;
         });
       } else {
@@ -145,6 +160,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
         page: _currentPage,
         limit: _limit,
       );
+      if (!mounted || request != _feedRequest) return;
 
       setState(() {
         if (isRefresh) {
@@ -156,6 +172,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted || request != _feedRequest) return;
       setState(() {
         _errorMessage = e.toString();
         _isLoading = false;
@@ -168,7 +185,13 @@ class _CommunityScreenState extends State<CommunityScreen> {
   }
 
   Future<void> _loadMore() async {
-    if (_isLoadingMore || !_hasMoreData || _postDataSource == null) return;
+    if (_isLoading ||
+        _isLoadingMore ||
+        !_hasMoreData ||
+        _postDataSource == null) {
+      return;
+    }
+    final request = _feedRequest;
 
     setState(() => _isLoadingMore = true);
 
@@ -178,6 +201,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
         page: _currentPage,
         limit: _limit,
       );
+      if (!mounted || request != _feedRequest) return;
 
       setState(() {
         _allPosts.addAll(response.data);
@@ -185,6 +209,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
         _isLoadingMore = false;
       });
     } catch (e) {
+      if (!mounted || request != _feedRequest) return;
       setState(() {
         _currentPage--;
         _isLoadingMore = false;
@@ -363,7 +388,14 @@ class _CommunityScreenState extends State<CommunityScreen> {
   }
 
   void _showComments(BuildContext context, PostModel post) {
-    CommentsBottomSheet.show(context, post);
+    final source = _postDataSource;
+    if (source == null) return;
+    CommentsBottomSheet.show(
+      context,
+      post,
+      source: source,
+      currentUserId: _currentUser?.id,
+    );
   }
 
   void _navigateToUserProfile(UserInfo user) {
@@ -371,6 +403,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
   }
 
   void _showPostOptions(BuildContext context, PostModel post) {
+    final isAuthor = _currentUser?.id == post.user.id;
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -382,17 +415,25 @@ class _CommunityScreenState extends State<CommunityScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ListTile(
-                  leading: const Icon(Icons.flag_outlined, color: Colors.red),
-                  title: const Text(
-                    'Report Post',
-                    style: TextStyle(color: Colors.red),
+                if (_currentUser != null)
+                  ListTile(
+                    leading: Icon(
+                      isAuthor ? Icons.delete_outline : Icons.flag_outlined,
+                      color: Colors.red,
+                    ),
+                    title: Text(
+                      isAuthor ? 'Delete Post' : 'Report Post',
+                      style: const TextStyle(color: Colors.red),
+                    ),
+                    onTap: () {
+                      Navigator.pop(context);
+                      if (isAuthor) {
+                        _deletePost(post);
+                      } else {
+                        _reportPost(post);
+                      }
+                    },
                   ),
-                  onTap: () {
-                    Navigator.pop(context);
-                    _reportPost(post);
-                  },
-                ),
                 ListTile(
                   leading: const Icon(Icons.cancel_outlined),
                   title: const Text('Cancel'),
@@ -402,6 +443,44 @@ class _CommunityScreenState extends State<CommunityScreen> {
             ),
           ),
     );
+  }
+
+  Future<void> _deletePost(PostModel post) async {
+    final source = _postDataSource;
+    if (source == null || _currentUser?.id != post.user.id) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder:
+          (dialogContext) => AlertDialog(
+            title: const Text('Delete post?'),
+            content: const Text(
+              'This post will be removed from the community feed.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Delete'),
+              ),
+            ],
+          ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await source.deletePost(post.id);
+      if (mounted) await _loadPosts(isRefresh: true);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not delete the post. Please try again.'),
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _reportPost(PostModel post) async {

@@ -48,6 +48,10 @@ class LoginScreenState extends State<LoginScreen> {
 
   String _formatFriendlyAuthError(String rawMessage) {
     final lower = rawMessage.toLowerCase();
+    if (lower == 'incorrect email or password.' ||
+        lower == 'unable to sign in. please try again.') {
+      return rawMessage;
+    }
     if (lower.contains('401') ||
         lower.contains('invalid login credentials') ||
         lower.contains('invalid email or password') ||

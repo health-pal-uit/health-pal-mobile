@@ -1,34 +1,46 @@
-import 'package:da1/src/config/api_config.dart';
 import 'package:da1/src/config/theme/app_colors.dart';
 import 'package:da1/src/features/user/community/data/datasources/post_remote_data_source.dart';
 import 'package:da1/src/features/user/community/data/comment_model.dart';
 import 'package:da1/src/features/user/community/data/post_model.dart';
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class CommentsBottomSheet extends StatefulWidget {
   final PostModel post;
+  final PostRemoteDataSource source;
+  final String? currentUserId;
 
-  const CommentsBottomSheet({super.key, required this.post});
+  const CommentsBottomSheet({
+    super.key,
+    required this.post,
+    required this.source,
+    this.currentUserId,
+  });
 
   @override
   State<CommentsBottomSheet> createState() => _CommentsBottomSheetState();
 
-  static void show(BuildContext context, PostModel post) {
+  static void show(
+    BuildContext context,
+    PostModel post, {
+    required PostRemoteDataSource source,
+    String? currentUserId,
+  }) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => CommentsBottomSheet(post: post),
+      builder:
+          (context) => CommentsBottomSheet(
+            post: post,
+            source: source,
+            currentUserId: currentUserId,
+          ),
     );
   }
 }
 
 class _CommentsBottomSheetState extends State<CommentsBottomSheet> {
   final _commentController = TextEditingController();
-  final _storage = const FlutterSecureStorage();
-  PostRemoteDataSource? _postDataSource;
 
   List<CommentModel> _comments = [];
   bool _isLoading = true;
@@ -37,57 +49,25 @@ class _CommentsBottomSheetState extends State<CommentsBottomSheet> {
   @override
   void initState() {
     super.initState();
-    _initializeAndLoadComments();
-  }
-
-  Future<void> _initializeAndLoadComments() async {
-    final token = await _storage.read(key: 'auth_token');
-
-    if (token == null || token.isEmpty) {
-      setState(() {
-        _errorMessage = 'No authentication token found';
-        _isLoading = false;
-      });
-      return;
-    }
-
-    final dio = Dio(
-      BaseOptions(
-        baseUrl: ApiConfig.baseUrl,
-        connectTimeout: const Duration(seconds: 5),
-        receiveTimeout: const Duration(seconds: 3),
-      ),
-    );
-
-    dio.interceptors.add(
-      InterceptorsWrapper(
-        onRequest: (options, handler) {
-          options.headers['Authorization'] = 'Bearer $token';
-          return handler.next(options);
-        },
-      ),
-    );
-
-    _postDataSource = PostRemoteDataSourceImpl(dio: dio);
-    await _loadComments();
+    _loadComments();
   }
 
   Future<void> _loadComments() async {
-    if (_postDataSource == null) return;
-
     try {
       setState(() {
         _isLoading = true;
         _errorMessage = null;
       });
 
-      final response = await _postDataSource!.getComments(widget.post.id);
+      final response = await widget.source.getComments(widget.post.id);
+      if (!mounted) return;
 
       setState(() {
         _comments = response.data;
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _errorMessage = e.toString();
         _isLoading = false;
@@ -226,6 +206,10 @@ class _CommentsBottomSheetState extends State<CommentsBottomSheet> {
           comment.user.getDisplayName(),
           comment.content,
           comment.getTimeAgo(),
+          onDelete:
+              comment.user.id == widget.currentUserId
+                  ? () => _deleteComment(comment)
+                  : null,
         );
       },
     );
@@ -235,8 +219,9 @@ class _CommentsBottomSheetState extends State<CommentsBottomSheet> {
     String avatarUrl,
     String username,
     String comment,
-    String timeAgo,
-  ) {
+    String timeAgo, {
+    VoidCallback? onDelete,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Row(
@@ -273,9 +258,49 @@ class _CommentsBottomSheetState extends State<CommentsBottomSheet> {
               ],
             ),
           ),
+          if (onDelete != null)
+            IconButton(
+              tooltip: 'Delete comment',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: onDelete,
+            ),
         ],
       ),
     );
+  }
+
+  Future<void> _deleteComment(CommentModel comment) async {
+    if (comment.user.id != widget.currentUserId) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder:
+          (dialogContext) => AlertDialog(
+            title: const Text('Delete comment?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Delete'),
+              ),
+            ],
+          ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.source.deleteComment(widget.post.id, comment.id);
+      if (mounted) await _loadComments();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not delete the comment. Please try again.'),
+          ),
+        );
+      }
+    }
   }
 
   Widget _buildCommentInput() {
@@ -324,7 +349,6 @@ class _CommentsBottomSheetState extends State<CommentsBottomSheet> {
   Future<void> _sendComment() async {
     final comment = _commentController.text.trim();
     if (comment.isEmpty) return;
-    if (_postDataSource == null) return;
 
     try {
       // Clear input and show loading
@@ -333,7 +357,8 @@ class _CommentsBottomSheetState extends State<CommentsBottomSheet> {
       FocusScope.of(context).unfocus();
 
       // Call API to add comment
-      await _postDataSource!.addComment(widget.post.id, commentText);
+      await widget.source.addComment(widget.post.id, commentText);
+      if (!mounted) return;
 
       // Reload comments to show the new one
       await _loadComments();
@@ -348,6 +373,7 @@ class _CommentsBottomSheetState extends State<CommentsBottomSheet> {
         );
       }
     } catch (e) {
+      if (!mounted) return;
       // Restore comment text on error
       _commentController.text = comment;
 

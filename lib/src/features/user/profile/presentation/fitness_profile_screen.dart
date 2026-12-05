@@ -2,6 +2,7 @@ import 'package:da1/src/config/theme/app_colors.dart';
 import 'package:da1/src/config/theme/typography.dart';
 import 'package:da1/src/features/shared/auth/data/fitness_goal_repository.dart';
 import 'package:da1/src/features/user/home/data/user_repository.dart';
+import 'package:da1/src/features/user/home/presentation/widgets/diary_amount_dialog.dart';
 import 'package:da1/src/features/user/profile/data/fitness_profile_repository.dart';
 import 'package:da1/src/features/user/profile/data/health_connect_repository.dart';
 import 'package:flutter/material.dart';
@@ -22,6 +23,7 @@ class _FitnessProfileScreenState extends State<FitnessProfileScreen> {
   Map<String, dynamic>? _fitnessGoal;
   Map<String, dynamic>? _userData;
   bool _isHealthConnectConnected = false;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -63,6 +65,7 @@ class _FitnessProfileScreenState extends State<FitnessProfileScreen> {
 
     try {
       final result = await repository.getMyFitnessProfile();
+      if (!mounted) return;
       result.fold(
         (failure) {
           setState(() {
@@ -93,6 +96,7 @@ class _FitnessProfileScreenState extends State<FitnessProfileScreen> {
         },
       );
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _errorMessage = e.toString();
       });
@@ -104,6 +108,7 @@ class _FitnessProfileScreenState extends State<FitnessProfileScreen> {
 
     try {
       final result = await repository.getFitnessGoal();
+      if (!mounted) return;
       result.fold(
         (failure) {
           // It's okay if there's no goal yet
@@ -124,6 +129,7 @@ class _FitnessProfileScreenState extends State<FitnessProfileScreen> {
 
     try {
       final result = await repository.getConnectionStatus();
+      if (!mounted) return;
       result.fold(
         (failure) {
           // Silent fail - assume not connected
@@ -139,6 +145,7 @@ class _FitnessProfileScreenState extends State<FitnessProfileScreen> {
       );
     } catch (e) {
       // Silent fail - assume not connected
+      if (!mounted) return;
       setState(() {
         _isHealthConnectConnected = false;
       });
@@ -150,6 +157,7 @@ class _FitnessProfileScreenState extends State<FitnessProfileScreen> {
 
     try {
       final result = await repository.getUserProfile();
+      if (!mounted) return;
       result.fold(
         (failure) {
           // Silent fail - user data is optional
@@ -250,7 +258,11 @@ class _FitnessProfileScreenState extends State<FitnessProfileScreen> {
 
           // Body Metrics Section
           if (_fitnessProfile != null) ...[
-            _buildSectionTitle('Body Metrics'),
+            _buildSectionTitle(
+              'Body Metrics',
+              editLabel: 'Edit weight',
+              onEdit: () => _editAmount(weight: true),
+            ),
             const SizedBox(height: 12),
             _buildBodyMetricsCard(),
             const SizedBox(height: 16),
@@ -266,7 +278,14 @@ class _FitnessProfileScreenState extends State<FitnessProfileScreen> {
 
           // Goals Section
           if (_fitnessGoal != null) ...[
-            _buildSectionTitle('Current Goals'),
+            _buildSectionTitle(
+              'Current Goals',
+              editLabel: 'Edit calorie target',
+              onEdit:
+                  _fitnessGoal?['id'] is String
+                      ? () => _editAmount(weight: false)
+                      : null,
+            ),
             const SizedBox(height: 12),
             _buildGoalsCard(),
             const SizedBox(height: 16),
@@ -290,14 +309,72 @@ class _FitnessProfileScreenState extends State<FitnessProfileScreen> {
     );
   }
 
-  Widget _buildSectionTitle(String title) {
-    return Text(
+  Widget _buildSectionTitle(
+    String title, {
+    String? editLabel,
+    VoidCallback? onEdit,
+  }) {
+    final heading = Text(
       title,
       style: AppTypography.headline.copyWith(
         fontSize: 16,
         fontWeight: FontWeight.bold,
       ),
     );
+    if (onEdit == null) return heading;
+    return Row(
+      children: [
+        Expanded(child: heading),
+        IconButton(
+          tooltip: editLabel,
+          onPressed: _isSaving ? null : onEdit,
+          icon: const Icon(LucideIcons.pencil),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _editAmount({required bool weight}) async {
+    final field = weight ? 'weight_kg' : 'target_kcal';
+    final profile = weight ? _fitnessProfile : _fitnessGoal;
+    final goalId = _fitnessGoal?['id'] as String?;
+    if (_isSaving || profile == null || (!weight && goalId == null)) return;
+    final label = weight ? 'Weight' : 'Calorie target';
+    final amount = await showDiaryAmountDialog(
+      context: context,
+      title: 'Edit ${label.toLowerCase()}',
+      label: label,
+      unit: weight ? 'kg' : 'kcal',
+      currentValue: profile[field] as num?,
+      wholeNumber: !weight,
+    );
+    if (!mounted || amount == null) return;
+    setState(() => _isSaving = true);
+    try {
+      final values = {field: amount};
+      final result =
+          weight
+              ? await context
+                  .read<FitnessProfileRepository>()
+                  .updateFitnessProfile(values)
+              : await context.read<FitnessGoalRepository>().updateFitnessGoal(
+                goalId!,
+                values,
+              );
+      if (!mounted) return;
+      await result.fold(
+        (_) async => ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Could not update ${label.toLowerCase()}. Please try again.',
+            ),
+          ),
+        ),
+        (_) => _loadAllData(),
+      );
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
 
   Widget _buildHeaderCard() {

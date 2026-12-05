@@ -1,15 +1,18 @@
 import 'package:da1/src/config/theme/app_colors.dart';
 import 'package:da1/src/features/user/home/presentation/widgets/add_action_bottom_list.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 class CustomBottomNav extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
+  final VoidCallback onMealSaved;
 
   const CustomBottomNav({
     super.key,
     required this.currentIndex,
     required this.onTap,
+    required this.onMealSaved,
   });
 
   @override
@@ -77,13 +80,20 @@ class CustomBottomNav extends StatelessWidget {
           ),
 
           GestureDetector(
-            onTap: () {
-              showModalBottomSheet(
+            onTap: () async {
+              final route = await showModalBottomSheet<String>(
                 context: context,
                 isScrollControlled: true,
                 backgroundColor: Colors.transparent,
                 builder: (_) => const AddActionBottomSheet(),
               );
+              if (route == null || !context.mounted) return;
+              final result = await context.push(route);
+              if (context.mounted &&
+                  (result == true ||
+                      (result is Map && result['success'] == true))) {
+                onMealSaved();
+              }
             },
             child: Container(
               height: 55,

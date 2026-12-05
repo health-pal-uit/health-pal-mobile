@@ -12,16 +12,28 @@ abstract class PostRemoteDataSource {
     String? attachId,
   });
   Future<void> reportPost(String postId);
+  Future<void> deletePost(String postId);
   Future<void> likePost(String postId);
   Future<void> unlikePost(String postId);
   Future<CommentsResponse> getComments(String postId);
   Future<CommentModel> addComment(String postId, String content);
+  Future<void> deleteComment(String postId, String commentId);
 }
 
 class PostRemoteDataSourceImpl implements PostRemoteDataSource {
   final Dio dio;
 
   PostRemoteDataSourceImpl({required this.dio});
+
+  @override
+  Future<void> deletePost(String postId) async {
+    await dio.delete(ApiConfig.deletePost(postId));
+  }
+
+  @override
+  Future<void> deleteComment(String postId, String commentId) async {
+    await dio.delete(ApiConfig.deleteComment(postId, commentId));
+  }
 
   @override
   Future<PostsResponse> getPosts({

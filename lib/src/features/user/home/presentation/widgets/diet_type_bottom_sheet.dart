@@ -168,7 +168,7 @@ class _DietTypeBottomSheetState extends State<DietTypeBottomSheet> {
                   ),
                 ),
                 child: Text(
-                  'Lưu chế độ ăn',
+                  'Save Diet',
                   style: AppTypography.body.copyWith(
                     color: Colors.white,
                     fontWeight: FontWeight.bold,

@@ -23,12 +23,15 @@ class ApiConfig {
   // Post endpoints
   static const String getPosts = "/posts";
   static const String createPost = "/posts";
+  static String deletePost(String postId) => "/posts/$postId";
   static String getUserPosts(String userId) => "/posts/user/$userId";
   static String reportPost(String postId) => "/posts/report/$postId";
   static String likePost(String postId) => "/posts/$postId/like";
   static String unlikePost(String postId) => "/posts/$postId/unlike";
   static String getComments(String postId) => "/posts/$postId/comments";
   static String addComment(String postId) => "/posts/$postId/comments";
+  static String deleteComment(String postId, String commentId) =>
+      "${getComments(postId)}/$commentId";
 
   // Device endpoints
   static const String registerDevice = "/users/me/device";

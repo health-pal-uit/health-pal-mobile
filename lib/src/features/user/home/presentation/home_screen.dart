@@ -10,6 +10,7 @@ import 'package:da1/src/features/user/home/data/medal_repository.dart';
 import 'package:da1/src/features/user/home/presentation/widgets/charts/kcal_circular_progress.dart';
 import 'package:da1/src/features/user/home/presentation/widgets/workout_card.dart';
 import 'package:da1/src/features/user/home/presentation/widgets/meal_diary_card.dart';
+import 'package:da1/src/features/user/home/presentation/widgets/diary_amount_dialog.dart';
 import 'package:da1/src/features/user/home/presentation/widgets/diet_type_bottom_sheet.dart';
 import 'package:da1/src/features/user/home/domain/diet_type.dart';
 import 'package:da1/src/features/user/home/presentation/exercise/challenges_screen.dart';
@@ -26,7 +27,9 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.diaryChanges});
+
+  final Listenable? diaryChanges;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -47,33 +50,58 @@ class _HomeScreenState extends State<HomeScreen> {
   bool hasUnreadNotifications = false;
   List<dynamic> activityRecords = [];
   bool isLoadingActivityRecords = true;
-  bool isDeletingActivity = false;
+  bool isSavingActivity = false;
+  int _dailyLogRequest = 0;
 
   @override
   void initState() {
     super.initState();
-    _loadFitnessProfile();
-    _loadDailyLog();
-    _loadFitnessGoal();
-    _loadDietTypes();
-    _checkClaimableItems();
-    _checkUnreadNotifications();
-    _loadActivityRecords();
+    widget.diaryChanges?.addListener(_onDiaryChanged);
+    if (context.read<AuthBloc>().state is Authenticated) {
+      _loadHomeData();
+    }
+  }
+
+  @override
+  void didUpdateWidget(HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.diaryChanges != widget.diaryChanges) {
+      oldWidget.diaryChanges?.removeListener(_onDiaryChanged);
+      widget.diaryChanges?.addListener(_onDiaryChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.diaryChanges?.removeListener(_onDiaryChanged);
+    super.dispose();
+  }
+
+  void _onDiaryChanged() {
+    if (context.read<AuthBloc>().state is Authenticated) _loadDailyLog();
+  }
+
+  Future<void> _loadHomeData() async {
+    await Future.wait<void>([
+      _loadFitnessProfile(),
+      _loadDailyLog(),
+      _loadFitnessGoal(),
+      _loadDietTypes(),
+      _checkClaimableItems(),
+      _checkUnreadNotifications(),
+    ]);
   }
 
   Future<void> _checkClaimableItems() async {
-    bool hasClaimable = false;
-
     // Check challenges
     final challengeRepo = context.read<ChallengeRepository>();
     final medalRepo = context.read<MedalRepository>();
     final challengeResult = await challengeRepo.getChallenges();
 
-    challengeResult.fold((error) {}, (challenges) {
-      setState(() {
-        hasClaimable = challenges.any((c) => c.canClaim);
-      });
-    });
+    bool hasClaimable = challengeResult.fold(
+      (_) => false,
+      (challenges) => challenges.any((c) => c.canClaim),
+    );
 
     if (!hasClaimable) {
       final medalResult = await medalRepo.getMedals();
@@ -300,109 +328,53 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadDailyLog() async {
+    final request = ++_dailyLogRequest;
     final repository = context.read<DailyLogRepository>();
+    setState(() {
+      isLoadingDailyLog = true;
+      isLoadingActivityRecords = true;
+    });
 
-    if (mounted) {
+    final day = selectedDate.day.toString().padLeft(2, '0');
+    final month = selectedDate.month.toString().padLeft(2, '0');
+    final dateStr = '$day-$month-${selectedDate.year}';
+    final result = await repository.getDailyLog(dateStr);
+    if (!mounted || request != _dailyLogRequest) return;
+
+    setState(() {
+      dailyLog = result.fold((_) => null, (log) => log);
+      isLoadingDailyLog = false;
+    });
+
+    final logId = dailyLog?['id'] as String?;
+    if (logId == null) {
       setState(() {
-        isLoadingDailyLog = true;
+        activityRecords = [];
+        isLoadingActivityRecords = false;
       });
-    }
-
-    try {
-      final dateStr =
-          '${selectedDate.day.toString().padLeft(2, '0')}-${selectedDate.month.toString().padLeft(2, '0')}-${selectedDate.year}';
-
-      final result = await repository.getDailyLog(dateStr);
-      result.fold(
-        (failure) {
-          if (mounted) {
-            setState(() {
-              isLoadingDailyLog = false;
-            });
-          }
-        },
-        (log) {
-          if (mounted) {
-            setState(() {
-              dailyLog = log;
-              isLoadingDailyLog = false;
-            });
-            if (log['id'] != null) {
-              _loadActivityRecords();
-            }
-          }
-        },
-      );
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          isLoadingDailyLog = false;
-        });
-      }
-    }
-  }
-
-  Future<void> _loadActivityRecords() async {
-    if (dailyLog == null || dailyLog!['id'] == null) {
-      if (mounted) {
-        setState(() {
-          activityRecords = [];
-          isLoadingActivityRecords = false;
-        });
-      }
       return;
     }
 
-    final repository = context.read<ActivityRecordRepository>();
+    final records = await context
+        .read<ActivityRecordRepository>()
+        .getActivityRecordsByDailyLog(logId);
+    if (!mounted || request != _dailyLogRequest) return;
 
-    if (mounted) {
-      setState(() {
-        isLoadingActivityRecords = true;
-      });
-    }
-
-    try {
-      final result = await repository.getActivityRecordsByDailyLog(
-        dailyLog!['id'],
-      );
-      result.fold(
-        (failure) {
-          if (mounted) {
-            setState(() {
-              activityRecords = [];
-              isLoadingActivityRecords = false;
-            });
-          }
-        },
-        (records) {
-          if (mounted) {
-            setState(() {
-              activityRecords = records;
-              isLoadingActivityRecords = false;
-            });
-          }
-        },
-      );
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          activityRecords = [];
-          isLoadingActivityRecords = false;
-        });
-      }
-    }
+    setState(() {
+      activityRecords = records.fold((_) => [], (data) => data);
+      isLoadingActivityRecords = false;
+    });
   }
 
   void _showActivityOptions(Map<String, dynamic> record) {
+    if (isSavingActivity || isLoadingActivityRecords) return;
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
       builder:
-          (context) => Container(
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-            ),
+          (context) => Material(
+            color: Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -462,54 +434,25 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    final controller = TextEditingController(text: currentDuration.toString());
-
-    final newDuration = await showDialog<int>(
+    final newDuration = await showDiaryAmountDialog(
       context: context,
-      builder:
-          (context) => AlertDialog(
-            title: Text('Edit ${activity?['name'] ?? 'Activity'}'),
-            content: TextField(
-              controller: controller,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Duration (minutes)',
-                suffixText: 'min',
-              ),
-              autofocus: true,
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel'),
-              ),
-              TextButton(
-                onPressed: () {
-                  final duration = int.tryParse(controller.text);
-                  if (duration != null && duration > 0) {
-                    Navigator.pop(context, duration);
-                  } else {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Please enter a valid duration'),
-                        backgroundColor: Colors.red,
-                      ),
-                    );
-                  }
-                },
-                child: const Text('Save'),
-              ),
-            ],
-          ),
+      title: 'Edit ${activity?['name'] ?? 'Activity'}',
+      label: 'Duration',
+      unit: 'min',
+      currentValue: currentDuration > 0 ? currentDuration : null,
+      wholeNumber: true,
     );
-
-    if (newDuration != null && newDuration != currentDuration) {
-      await _updateActivityDuration(
-        recordId,
-        newDuration,
-        activity?['name'] ?? 'Activity',
-      );
+    if (!mounted ||
+        isSavingActivity ||
+        newDuration == null ||
+        newDuration == currentDuration) {
+      return;
     }
+    await _updateActivityDuration(
+      recordId,
+      newDuration.toInt(),
+      activity?['name'] ?? 'Activity',
+    );
   }
 
   Future<void> _updateActivityDuration(
@@ -518,7 +461,7 @@ class _HomeScreenState extends State<HomeScreen> {
     String activityName,
   ) async {
     setState(() {
-      isDeletingActivity = true;
+      isSavingActivity = true;
     });
 
     final repository = context.read<ActivityRecordRepository>();
@@ -533,11 +476,11 @@ class _HomeScreenState extends State<HomeScreen> {
         (failure) {
           if (mounted) {
             setState(() {
-              isDeletingActivity = false;
+              isSavingActivity = false;
             });
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('Failed to update activity: ${failure.message}'),
+                content: Text('Could not update the activity. Try again.'),
                 backgroundColor: Colors.red,
               ),
             );
@@ -551,7 +494,7 @@ class _HomeScreenState extends State<HomeScreen> {
         (response) {
           if (mounted) {
             setState(() {
-              isDeletingActivity = false;
+              isSavingActivity = false;
             });
 
             LocalNotificationService().showSuccessNotification(
@@ -567,19 +510,18 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             );
 
-            _loadActivityRecords();
             _loadDailyLog();
           }
         },
       );
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() {
-          isDeletingActivity = false;
+          isSavingActivity = false;
         });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error updating activity: $e'),
+            content: Text('Could not update the activity. Try again.'),
             backgroundColor: Colors.red,
           ),
         );
@@ -629,10 +571,10 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
     );
 
-    if (confirmed != true) return;
+    if (!mounted || isSavingActivity || confirmed != true) return;
 
     setState(() {
-      isDeletingActivity = true;
+      isSavingActivity = true;
     });
 
     try {
@@ -641,11 +583,11 @@ class _HomeScreenState extends State<HomeScreen> {
         (failure) {
           if (mounted) {
             setState(() {
-              isDeletingActivity = false;
+              isSavingActivity = false;
             });
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('Failed to delete activity: ${failure.message}'),
+                content: Text('Could not delete the activity. Try again.'),
                 backgroundColor: Colors.red,
               ),
             );
@@ -655,7 +597,7 @@ class _HomeScreenState extends State<HomeScreen> {
           if (mounted) {
             setState(() {
               activityRecords.removeWhere((r) => r['id'] == recordId);
-              isDeletingActivity = false;
+              isSavingActivity = false;
             });
 
             final activity = record['activity'] as Map<String, dynamic>?;
@@ -677,14 +619,14 @@ class _HomeScreenState extends State<HomeScreen> {
           }
         },
       );
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() {
-          isDeletingActivity = false;
+          isSavingActivity = false;
         });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error deleting activity: $e'),
+            content: Text('Could not delete the activity. Try again.'),
             backgroundColor: Colors.red,
           ),
         );
@@ -726,79 +668,105 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final authState = context.watch<AuthBloc>().state;
-    User? user;
-    if (authState is Authenticated) {
-      user = authState.user;
-    }
+    return BlocListener<AuthBloc, AuthState>(
+      listenWhen:
+          (previous, current) =>
+              previous is! Authenticated && current is Authenticated,
+      listener: (context, state) => _loadHomeData(),
+      child:
+          authState is Authenticated
+              ? _buildHome(context, authState.user)
+              : const Scaffold(
+                body: Center(child: CircularProgressIndicator()),
+              ),
+    );
+  }
 
+  Widget _buildHome(BuildContext context, User user) {
     final String todayDate =
         DateFormat('d MMMM').format(selectedDate).toUpperCase();
+    final log = dailyLog;
+    final diaryEntries =
+        log == null
+            ? null
+            : [
+              ...?log['daily_meals'] as List<dynamic>?,
+              for (final entry
+                  in (log['daily_ingres'] as List<dynamic>? ?? [])
+                      .whereType<Map<String, dynamic>>())
+                {...entry, 'meal': entry['ingredient'], '_isMeal': false},
+            ];
 
     return Stack(
       children: [
         Scaffold(
           body: SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildHeader(context, user, todayDate),
-                  const SizedBox(height: 20),
-                  _buildDaysList(),
-                  const SizedBox(height: 30),
-                  _buildKcalCard(),
-                  const SizedBox(height: 20),
-                  MealDiaryCard(
-                    key: ValueKey(dailyLog?['id'] ?? 'no-log'),
-                    dailyMeals: dailyLog?['daily_meals'] as List<dynamic>?,
-                    selectedDate:
-                        '${selectedDate.day.toString().padLeft(2, '0')}/${selectedDate.month.toString().padLeft(2, '0')}/${selectedDate.year}',
-                    onAddMeal: (mealType) async {
-                      final dateStr =
-                          '${selectedDate.day.toString().padLeft(2, '0')}/${selectedDate.month.toString().padLeft(2, '0')}/${selectedDate.year}';
-                      final result = await context.push(
-                        '/foodSearch?mealType=$mealType&date=$dateStr',
-                      );
+            child: RefreshIndicator(
+              onRefresh: _loadHomeData,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(24.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildHeader(context, user, todayDate),
+                    const SizedBox(height: 20),
+                    _buildDaysList(),
+                    const SizedBox(height: 30),
+                    _buildKcalCard(),
+                    const SizedBox(height: 20),
+                    MealDiaryCard(
+                      key: ValueKey(dailyLog?['id'] ?? 'no-log'),
+                      dailyMeals: isLoadingDailyLog ? null : diaryEntries,
+                      onMealsChanged: _loadDailyLog,
+                      selectedDate:
+                          '${selectedDate.day.toString().padLeft(2, '0')}/${selectedDate.month.toString().padLeft(2, '0')}/${selectedDate.year}',
+                      onAddMeal: (mealType) async {
+                        final dateStr =
+                            '${selectedDate.day.toString().padLeft(2, '0')}/${selectedDate.month.toString().padLeft(2, '0')}/${selectedDate.year}';
+                        final result = await context.push(
+                          '/foodSearch?mealType=$mealType&date=$dateStr',
+                        );
 
-                      if (result is Map &&
-                          result['success'] == true &&
-                          mounted) {
-                        // Get the date that was logged
-                        final loggedDate = result['date'] as String?;
+                        if (result is Map &&
+                            result['success'] == true &&
+                            mounted) {
+                          // Get the date that was logged
+                          final loggedDate = result['date'] as String?;
 
-                        if (loggedDate != null) {
-                          // Parse the date DD/MM/YYYY
-                          final parts = loggedDate.split('/');
-                          if (parts.length == 3) {
-                            final day = int.parse(parts[0]);
-                            final month = int.parse(parts[1]);
-                            final year = int.parse(parts[2]);
+                          if (loggedDate != null) {
+                            // Parse the date DD/MM/YYYY
+                            final parts = loggedDate.split('/');
+                            if (parts.length == 3) {
+                              final day = int.parse(parts[0]);
+                              final month = int.parse(parts[1]);
+                              final year = int.parse(parts[2]);
 
-                            // Navigate to that day in UTC
-                            setState(() {
-                              selectedDate = DateTime.utc(year, month, day);
-                            });
+                              // Navigate to that day in UTC
+                              setState(() {
+                                selectedDate = DateTime.utc(year, month, day);
+                              });
+                            }
                           }
-                        }
 
-                        // Reload daily log to refresh the meal list
-                        await _loadDailyLog();
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 20),
-                  _buildActivityDiaryCard(),
-                  const SizedBox(height: 30),
-                  _buildWorkoutSection(context),
-                  const SizedBox(height: 24),
-                  HealthAlertCard(selectedDate: selectedDate),
-                ],
+                          // Reload daily log to refresh the meal list
+                          await _loadDailyLog();
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 20),
+                    _buildActivityDiaryCard(),
+                    const SizedBox(height: 30),
+                    _buildWorkoutSection(context),
+                    const SizedBox(height: 24),
+                    HealthAlertCard(selectedDate: selectedDate),
+                  ],
+                ),
               ),
             ),
           ),
         ),
-        if (isDeletingActivity)
+        if (isSavingActivity)
           Container(
             color: Colors.black.withValues(alpha: 0.3),
             child: const Center(child: CircularProgressIndicator()),
@@ -1122,6 +1090,11 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Future<void> _openAddActivity() async {
+    final added = await context.push<bool>('/add-activity');
+    if (mounted && added == true) await _loadDailyLog();
+  }
+
   Widget _buildWorkoutSection(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1139,7 +1112,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 subtitle: 'Sweating is self-care',
                 icon: Icons.fitness_center,
                 color: AppColors.primary,
-                onTap: () => context.push('/add-activity'),
+                onTap: _openAddActivity,
               ),
             ),
             const SizedBox(width: 20),
@@ -1165,9 +1138,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 color: AppColors.primary,
                 onTap: () async {
                   final result = await context.push('/foodSearch');
-                  if (result == true && mounted) {
+                  if (result is Map && result['success'] == true && mounted) {
                     await _loadDailyLog();
-                    setState(() {});
                   }
                 },
               ),
@@ -1207,13 +1179,8 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               IconButton(
                 icon: const Icon(LucideIcons.plus, size: 20),
-                onPressed: () async {
-                  final result = await context.push('/add-activity');
-                  if (result == true && mounted) {
-                    await _loadActivityRecords();
-                    setState(() {});
-                  }
-                },
+                tooltip: 'Add activity',
+                onPressed: _openAddActivity,
                 style: IconButton.styleFrom(
                   backgroundColor: AppColors.primary.withValues(alpha: 0.1),
                   foregroundColor: AppColors.primary,
@@ -1309,6 +1276,14 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ],
                         ),
+                      ),
+                      IconButton(
+                        tooltip: 'Activity options',
+                        icon: const Icon(Icons.more_vert),
+                        onPressed:
+                            isSavingActivity
+                                ? null
+                                : () => _showActivityOptions(record),
                       ),
                     ],
                   ),
